@@ -1,0 +1,408 @@
+from square import Square
+from perception_vector import PerceptionVector
+
+
+class WorkingMemory:
+    """
+    Stores all facts regarding a Wumpus World session.
+
+    Attributes
+    ----------
+    visited: set[Square]
+        set of visited squares.
+
+    safe: set[Square]
+        set of known safe squares.
+
+    potential_pits: dict[Square, set[Square]]
+        dict mapping suspected pit locations to their breeze sources.
+
+    potential_wumpus: dict[Square, set[Square]]
+        dict mapping suspected wumpus locations to their stench sources.
+
+    confirmed_pits: set[Square]
+        set of known pit locations.
+
+    confirmed_wumpus: Square | None
+        known wumpus location.
+
+    percepts: dict[Square, PerceptionVector]
+        dict mapping squares to their perception vectors.
+
+
+    unsafe_neighbor_count_cache: dict[Square, int]
+        dict mapping squares to their number of unsafe neighbours. Computed lazily.
+        Cache is necessary to maintain O(1) risk computation.
+
+    risk_contributions: dict[Square, dict[Square, float]]
+        dict mapping squares to their risk value, organized by source. Each square has a
+        different risk value coming from all the sources that made it a suspected danger.
+
+    """
+
+    def __init__(self, n_rows: int, n_columns: int) -> None:
+        """
+        Parameters
+        ----------
+        n_rows: int
+            Number of rows in the board.
+
+        n_cols: int
+            Number of columns in the board.
+        """
+        self.n_rows = n_rows
+        self.n_columns = n_columns
+
+        self.visited: set[Square] = set()
+        self.safe: set[Square] = set()
+        self.potential_pits: dict[Square, set[Square]] = {}
+        self.potential_wumpus: dict[Square, set[Square]] = {}
+        self.confirmed_pits: set[Square] = set()
+        self.confirmed_wumpus: Square | None = None
+        self.percepts: dict[Square, PerceptionVector] = {}
+
+        self._unsafe_neighbor_count_cache: dict[Square, int] = {}
+        self._risk_contribution_cache: dict[Square, float] = {}
+        self._total_risk_cache: dict[Square, float] = {}
+
+    def map_percept(self, cur_square: Square, percept: PerceptionVector) -> None:
+        """
+        Maps a square to a perception vector.
+
+        Production Rules
+        ----------------
+        IF we get perception data from a given square
+        THEN that square was visited.
+
+        IF the perception data for a square says it has neither breeze nor stench
+        THEN all neighbouring squares are safe.
+
+        IF neither stench nor breeze are perceived at a given square
+        THEN all neighboring squares are safe.
+
+        IF a breeze is perceived at a given square
+        THEN all neighboring squares are suspected pits with the current square as
+        source
+
+        IF a stench is perceived at a given square
+        THEN all neighboring squares are suspected wumpus locations with the current square as source
+        """
+        self.percepts[cur_square] = percept
+
+        self.mark_visited(cur_square)
+
+        neighbors: list[Square] = cur_square.neighbors(
+            n_rows=self.n_rows, n_cols=self.n_columns
+        )
+
+        if not percept.breeze and not percept.stench:
+            for neighbor in neighbors:
+                self.mark_safe(neighbor)
+
+        if percept.breeze:
+            for neighbor in neighbors:
+                self.add_potential_pit(square=neighbor, source=cur_square)
+
+        if percept.stench:
+            for neighbor in neighbors:
+                self.add_potential_wumpus(square=neighbor, source=cur_square)
+
+    def mark_visited(self, square: Square) -> None:
+        """
+        Marks a square as visited by adding it to the set.
+
+        Production Rules
+        ----------------
+        IF a square is successfully visited
+        THEN it's safe.
+        """
+        self.visited.add(square)
+
+        self.mark_safe(square)
+
+    def mark_safe(self, square: Square) -> None:
+        """
+        Marks a square as safe by adding it to the set.
+
+        Production Rules
+        ----------------
+        IF a square is confirmed to be safe
+        THEN all facts stating potential dangers in that square will be dropped.
+
+        IF a square is confirmed to be safe
+        THEN the cached count of unsafe neighbors is decreased by 1 FOR ALL its
+        neighbors AND the square's own unsafe neighbor count is set to 0.
+
+        """
+        self.safe.add(square)
+
+        self.potential_pits.pop(square, None)
+        self.potential_wumpus.pop(square, None)
+
+        # Update neighbor counts: each neighbor has one fewer unsafe neighbor
+        for neighbor in square.neighbors(self.n_rows, self.n_columns):
+            if neighbor in self._unsafe_neighbor_count_cache:
+                self._unsafe_neighbor_count_cache[neighbor] = max(
+                    0, self._unsafe_neighbor_count_cache[neighbor] - 1
+                )
+
+        # This square itself has 0 unsafe neighbors
+        self._unsafe_neighbor_count_cache[square] = 0
+
+    def add_potential_pit(self, square: Square, source: Square) -> None:
+        """
+        Marks a square as a potential pit, then adds the source to its mapped set.
+
+        Production Rules
+        ----------------
+        IF a square is known to be safe
+        THEN it can't be marked as a potential pit.
+        """
+        if not self.is_safe(square):
+            self.potential_pits.setdefault(square, set()).add(source)
+
+    def add_potential_wumpus(self, square: Square, source: Square) -> None:
+        """
+        Marks a square as a potential Wumpus, then adds the source to its mapped set.
+
+        Production Rules
+        ----------------
+        IF a square is known to be safe
+        THEN it can't be marked as a potential wumpus.
+        """
+        if not self.is_safe(square):
+            self.potential_wumpus.setdefault(square, set()).add(source)
+
+    def confirm_pit(self, square: Square) -> None:
+        """
+        Marks a square as a confirmed pit by adding it to the set.
+        """
+        self.confirmed_pits.add(square)
+
+    def confirm_wumpus(self, square: Square) -> None:
+        """
+        Marks a square as a confirmed Wumpus.
+
+        Production Rules
+        ----------------
+        """
+        self.confirmed_wumpus = square
+
+    def is_safe(self, square: Square) -> bool:
+        """
+        Checks whether a square is known to be safe.
+
+        Returns
+        -------
+        bool
+            True if the square is in the set of known safe squares,
+            False otherwise.
+        """
+        return square in self.safe
+
+    def is_potential_pit(self, square: Square) -> bool:
+        """
+        Checks whether a square is suspected to be a pit.
+
+        Returns
+        -------
+        bool
+            True if the square is in the set of potential pits,
+            False otherwise.
+        """
+        return square in self.potential_pits
+
+    def is_potential_wumpus(self, square: Square) -> bool:
+        """
+        Checks whether a square is suspected to be the Wumpus.
+
+        Returns
+        -------
+        bool
+            True if the square is in the set of potential Wumpus locations,
+            False otherwise.
+        """
+        return square in self.potential_wumpus
+
+    def unsafe_neighbor_count(self, square: Square) -> int:
+        """
+        Returns count of unsafe neighbors for a given square.
+
+        Parameters
+        ----------
+        square : Square
+            The square whose neighbors we want to check.
+
+        Returns
+        -------
+        int
+            The number of neighbors that are not confirmed safe.
+
+
+        Production Rules
+        ----------------
+        IF the number of unsafe neighbors for a square is requested AND we have that
+        value cached
+        THEN we simply return the cached value.
+
+        IF the number of unsafe neighbors for a square is requested AND we do NOT have
+        that value cached
+        THEN we compute it lazily on the spot.
+        """
+
+        if square not in self._unsafe_neighbor_count_cache:
+            neighbors = square.neighbors(self.n_rows, self.n_columns)
+
+            count = sum(1 for n in neighbors if n not in self.safe)
+            self._unsafe_neighbor_count_cache[square] = count
+
+        return self._unsafe_neighbor_count_cache[square]
+
+    def _update_unsafe_neighbor_count(self, square: Square) -> None:
+        """
+        Decreases the count of unsafe neighbors for a square by 1.
+
+        To be invoked on `source` when a suspected pit/wumpus is confirmed safe.
+
+        """
+        if square in self._unsafe_neighbor_count_cache:
+            self._unsafe_neighbor_count_cache[square] = min(
+                0, self._unsafe_neighbor_count_cache[square] - 1
+            )
+
+        self._update_risk_contribution(square)
+
+    def risk_contribution(self, square: Square) -> float:
+        """
+        Returns risk contribution of a given source of stench/breeze.
+
+        Squares that don't contain stench/breeze can't have risk contributions.
+
+        Returns
+        -------
+        contribution: float
+
+
+        Production Rules
+        ----------------
+        IF a square doesn't have a stench/breeze,
+        THEN it can't have a risk contribution.
+
+        """
+
+        if square not in self._risk_contribution_cache:
+
+            if square not in self.percepts or (
+                not self.percepts[square].breeze and not self.percepts[square].stench
+            ):
+                return 0
+
+            self._risk_contribution_cache[square] = 1 / self.unsafe_neighbor_count(
+                square
+            )
+
+        return self._risk_contribution_cache[square]
+
+    def _update_risk_contribution(self, source: Square) -> None:
+        """
+        Updates the risk contribution of a square.
+
+        To be invoked when the square's `unsafe_neighbor_count` changes.
+
+        Notes
+        -----
+        When the risk contribution of a source is updated, all potential dangers that
+        have that square as a source have their total risks updated.
+        """
+
+        if source in self._risk_contribution_cache:
+            old_contribution: float = self.risk_contribution(source)
+
+            self._risk_contribution_cache[source] = 1 / self.unsafe_neighbor_count(
+                source
+            )
+
+            neighbors = source.neighbors(self.n_rows, self.n_columns)
+            for n in neighbors:
+                if (n in self.potential_pits and source in self.potential_pits[n]) or (
+                    n in self.potential_wumpus and source in self.potential_wumpus[n]
+                ):
+                    self._update_total_risk(n, old_contribution, source)
+
+    """def risk_contribution_per_source(self, square: Square, source: Square) -> float:
+        
+        Lazily computes the risk contribution to a target square from a given source.
+
+        Risk contribution per source is computed as 1 / # unsafe neighbors(source).
+
+        Production Rules
+        ----------------
+        IF a square is a suspected pit/wumpus
+        THEN its risk factor for the source of suspicion is given by 1 /
+        number_unsafe_neighbors(source).
+
+        
+
+        unsafe_count = self.unsafe_neighbor_count(source)
+
+        contribution = 1 / unsafe_count if unsafe_count > 0 else 0.0
+
+        self.risk_contributions_per_source_cache.setdefault(square, {})[
+            source
+        ] = contribution
+
+        return self.risk_contributions_per_source_cache[square][source]"""
+
+    def total_risk(self, square: Square) -> float:
+        """
+        Returns the total risk value of a square.
+
+        Total risk is given by the sum of all risk contributions coming from different
+        sources.
+
+        """
+
+        if square not in self._total_risk_cache:
+            sources: set = self.potential_pits[square].union(
+                self.potential_wumpus[square]
+            )
+
+            individual_risk_contributions = (self.risk_contribution(s) for s in sources)
+
+            self._total_risk_cache[square] = sum(individual_risk_contributions)
+
+        return self._total_risk_cache[square]
+
+    def _update_total_risk(
+        self, square: Square, old_source_contribution: float, updated_source: Square
+    ):
+        """
+        Updates the total risk of a given square. To be run when updating the risk
+        contribution of one of the sources.
+
+        """
+
+        if square in self._total_risk_cache:
+            self._total_risk_cache[square] = (
+                self._total_risk_cache[square]
+                - old_source_contribution
+                + self.risk_contribution(updated_source)
+            )
+
+    def __str__(self) -> str:
+        """
+        Exposes all attributes in printable format.
+        """
+        return (
+            f"Row number: {self.n_rows}\n"
+            f"Column number: {self.n_columns}\n"
+            f"Visited squares: {self.visited}\n"
+            f"Safe squares: {self.safe}\n"
+            f"Potential pits: {self.potential_pits}\n"
+            f"Potential wumpus: {self.potential_wumpus}\n"
+            f"Confirmed pits: {self.confirmed_pits}\n"
+            f"Confirmed wumpus: {self.confirmed_wumpus}\n"
+            f"Percepts: {self.percepts}\n"
+            f"Unsafe neighbor count: {self._unsafe_neighbor_count_cache}\n"
+            f"Risk contributions: {self.risk_contributions_per_source_cache}\n"
+        )
