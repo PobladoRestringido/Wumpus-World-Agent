@@ -1,5 +1,6 @@
 from square import Square
 from perception_vector import PerceptionVector
+import random
 
 
 class WorkingMemory:
@@ -53,12 +54,12 @@ class WorkingMemory:
         self.n_rows = n_rows
         self.n_columns = n_columns
 
-        self.visited: set[Square] = set()
-        self.safe: set[Square] = set()
+        self.visited_squares_set: set[Square] = set()
+        self.known_safe_squares_set: set[Square] = set()
         self.potential_pits: dict[Square, set[Square]] = {}
         self.potential_wumpus: dict[Square, set[Square]] = {}
         self.confirmed_pits: set[Square] = set()
-        self.confirmed_wumpus: Square | None = None
+        self.known_wumpus_location: Square | None = None
         self.percepts: dict[Square, PerceptionVector] = {}
 
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
@@ -116,7 +117,7 @@ class WorkingMemory:
         IF a square is successfully visited
         THEN it's safe.
         """
-        self.visited.add(square)
+        self.visited_squares_set.add(square)
 
         self.mark_safe(square)
 
@@ -134,7 +135,7 @@ class WorkingMemory:
         neighbors AND the square's own unsafe neighbor count is set to 0.
 
         """
-        self.safe.add(square)
+        self.known_safe_squares_set.add(square)
 
         self.potential_pits.pop(square, None)
         self.potential_wumpus.pop(square, None)
@@ -187,7 +188,7 @@ class WorkingMemory:
         IF a square is known to be safe
         THEN it can't be marked as a potential wumpus.
         """
-        if not self.is_safe(square):
+        if not self.known_wumpus_location and not self.is_safe(square):
             self.potential_wumpus.setdefault(square, set()).add(source)
 
     def confirm_pit(self, square: Square) -> None:
@@ -203,7 +204,8 @@ class WorkingMemory:
         Production Rules
         ----------------
         """
-        self.confirmed_wumpus = square
+        self.known_wumpus_location = square
+        self.potential_wumpus = {}
 
     def is_safe(self, square: Square) -> bool:
         """
@@ -215,7 +217,7 @@ class WorkingMemory:
             True if the square is in the set of known safe squares,
             False otherwise.
         """
-        return square in self.safe
+        return square in self.known_safe_squares_set
 
     def is_potential_pit(self, square: Square) -> bool:
         """
@@ -270,7 +272,7 @@ class WorkingMemory:
         if square not in self._unsafe_neighbor_count_cache:
             neighbors = square.neighbors(self.n_rows, self.n_columns)
 
-            count = sum(1 for n in neighbors if n not in self.safe)
+            count = sum(1 for n in neighbors if n not in self.known_safe_squares_set)
             self._unsafe_neighbor_count_cache[square] = count
 
         return self._unsafe_neighbor_count_cache[square]
@@ -389,12 +391,12 @@ class WorkingMemory:
         return (
             f"Row number: {self.n_rows}\n"
             f"Column number: {self.n_columns}\n"
-            f"Visited squares: {self.visited}\n"
-            f"Safe squares: {self.safe}\n"
+            f"Visited squares: {self.visited_squares_set}\n"
+            f"Safe squares: {self.known_safe_squares_set}\n"
             f"Potential pits: {self.potential_pits}\n"
             f"Potential wumpus: {self.potential_wumpus}\n"
             f"Confirmed pits: {self.confirmed_pits}\n"
-            f"Confirmed wumpus: {self.confirmed_wumpus}\n"
+            f"Confirmed wumpus: {self.known_wumpus_location}\n"
             f"Percepts: {self.percepts}\n"
             f"Unsafe neighbor count: {self._unsafe_neighbor_count_cache}\n"
             f"Risk contributions: {self.risk_contributions_per_source_cache}\n"
@@ -411,3 +413,42 @@ class WorkingMemory:
         Returns whether we know a square to contain stench.
         """
         return s in self.percepts and self.percepts[s].stench
+
+    def tomarDecision(self, current_square: Square) -> tuple[str, str]:
+        """
+
+        Returns
+        -------
+        decision: tuple
+
+            decision[0]:
+                - Either of ("N", "S", "E", "O") to move in a certain direcction.
+                - "D" to shoot the arrow.
+
+            decision[1]:
+                - Direction in which to shoot the arrow (if relevant).
+
+        """
+        there_is_safe_and_unexplored_square = False
+        for known_safe in self.known_safe_squares_set:
+            if known_safe not in self.visited_squares_set:
+                there_is_safe_and_unexplored_square = True
+        
+        if not there_is_safe_and_unexplored_square:
+            if not self.known_wumpus_location:
+            # THEN we pick the lowest-risk neighbor
+            neighbors = current_square.neighbors(self.n_rows, self.n_columns)
+
+        accion = "N"
+        direccion = "N"
+        actionNumber = random.randint(1, 5)
+        if actionNumber == 0:
+            accion = "N"
+        elif actionNumber == 1:
+            accion = "S"
+        elif actionNumber == 2:
+            accion = "E"
+        else:
+            accion = "O"
+        # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
+        return (accion, direccion)
