@@ -63,6 +63,8 @@ class WorkingMemory:
         self.percepts: dict[Square, PerceptionVector] = {}
 
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
+        self._unvisited_neighbor_count_cache: dict[Square, int] = {}
+        self._suspected_dangers_in_neighbors_count_cache: dict[Square, int] = {}
         self._risk_contribution_cache: dict[Square, float] = {}
         self._total_risk_cache: dict[Square, float] = {}
 
@@ -121,6 +123,14 @@ class WorkingMemory:
 
         self.mark_safe(square)
 
+        # Update neighbor counts: each neighbor has one fewer unvisited neighbor
+        for n in square.neighbors(self.n_rows, self.n_columns):
+            if n in self._unvisited_neighbor_count_cache:
+
+                new_count = max(0, self._unvisited_neighbor_count_cache[n] - 1)
+
+                self._unvisited_neighbor_count_cache[n] = new_count
+
     def mark_safe(self, square: Square) -> None:
         """
         Marks a square as safe by adding it to the set.
@@ -167,6 +177,12 @@ class WorkingMemory:
                             self.confirm_pit(great_neighbor)
                             break
 
+            if neighbor in self._suspected_dangers_in_neighbors_count_cache:
+                new_count = max(
+                    0, self._suspected_dangers_in_neighbors_count_cache[neighbor] - 1
+                )
+                self._suspected_dangers_in_neighbors_count_cache[neighbor] = new_count
+
     def add_potential_pit(self, square: Square, source: Square) -> None:
         """
         Marks a square as a potential pit, then adds the source to its mapped set.
@@ -179,6 +195,8 @@ class WorkingMemory:
         if not self.is_safe(square):
             self.potential_pits.setdefault(square, set()).add(source)
 
+        self.total_risk(square)
+
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
         Marks a square as a potential Wumpus, then adds the source to its mapped set.
@@ -190,6 +208,8 @@ class WorkingMemory:
         """
         if not self.known_wumpus_location and not self.is_safe(square):
             self.potential_wumpus.setdefault(square, set()).add(source)
+
+        self.total_risk(square)
 
     def confirm_pit(self, square: Square) -> None:
         """
@@ -414,6 +434,29 @@ class WorkingMemory:
         """
         return s in self.percepts and self.percepts[s].stench
 
+    def unvisited_neighbor_count(self, s: Square) -> int:
+        if s not in self._unvisited_neighbor_count_cache:
+
+            neighbors = s.neighbors(self.n_rows, self.n_columns)
+
+            self._unvisited_neighbor_count_cache[s] = sum(
+                1 for n in neighbors if n not in self.visited_squares_set
+            )
+
+        return self._unvisited_neighbor_count_cache[s]
+
+    def suspected_dangers_in_neighbors_count(self, s: Square) -> int:
+        if s not in self._suspected_dangers_in_neighbors_count_cache:
+            neighbors = s.neighbors(self.n_rows, self.n_columns)
+            count = sum(
+                1
+                for n in neighbors
+                if n in self.potential_pits or n in self.potential_wumpus
+            )
+            self._suspected_dangers_in_neighbors_count_cache[s] = count
+
+        return self._suspected_dangers_in_neighbors_count_cache[s]
+
     def tomarDecision(self, current_square: Square) -> tuple[str, str]:
         """
 
@@ -433,11 +476,42 @@ class WorkingMemory:
         for known_safe in self.known_safe_squares_set:
             if known_safe not in self.visited_squares_set:
                 there_is_safe_and_unexplored_square = True
-        
+
         if not there_is_safe_and_unexplored_square:
-            if not self.known_wumpus_location:
-            # THEN we pick the lowest-risk neighbor
-            neighbors = current_square.neighbors(self.n_rows, self.n_columns)
+            if not self.potential_wumpus:
+
+                # THEN we pick the lowest-risk neighbor
+                minimum_risk = min(self._total_risk_cache.values())
+                minimum_risk_candidates = [
+                    sq
+                    for sq, risk in self._total_risk_cache.items()
+                    if risk == minimum_risk
+                ]
+
+                maximum_unvisited_neighbors_count = max(
+                    unvisited_count
+                    for square, unvisited_count in self._unvisited_neighbor_count_cache.items()
+                    if square in minimum_risk_candidates
+                )
+                maximum_unvisited_neighbors_candidates = [
+                    sq
+                    for sq, unvisited_count in self._unvisited_neighbor_count_cache.items()
+                    if unvisited_count == maximum_unvisited_neighbors_count
+                ]
+
+                maximum_suspected_danger_neighbors_count = max(
+                    suspected_danger_neighbors_count
+                    for square, suspected_danger_neighbors_count in self._suspected_dangers_in_neighbors_count_cache.items()
+                    if square in maximum_unvisited_neighbors_candidates
+                )
+                maximum_suspected_danger_neighbors_candidates = [
+                    sq
+                    for sq, suspected_danger_candidates in self._unvisited_neighbor_count_cache.items()
+                    if suspected_danger_candidates
+                    == maximum_suspected_danger_neighbors_count
+                ]
+
+                go_to_square = maximum_suspected_danger_neighbors_candidates[0]
 
         accion = "N"
         direccion = "N"
