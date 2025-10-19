@@ -68,6 +68,9 @@ class WorkingMemory:
         self._risk_contribution_cache: dict[Square, float] = {}
         self._total_risk_cache: dict[Square, float] = {}
 
+        self._wumpus_risk_contribution_cache: dict[Square, float] = {}
+        self._wumpus_total_risk_cache: dict[Square, float] = {}
+
     def map_percept(self, cur_square: Square, percept: PerceptionVector) -> None:
         """
         Maps a square to a perception vector.
@@ -211,6 +214,8 @@ class WorkingMemory:
 
         self.total_risk(square)
 
+        self.wumpus_risk_contribution(square) # compute lazily
+
     def confirm_pit(self, square: Square) -> None:
         """
         Marks a square as a confirmed pit by adding it to the set.
@@ -341,6 +346,37 @@ class WorkingMemory:
             )
 
         return self._risk_contribution_cache[square]
+    
+    def wumpus_risk_contribution(self, square: Square) -> float:
+        """
+        Returns Wumpus risk contribution of a given source of stench.
+
+        Squares that don't contain stench can't have Wumpus risk contributions.
+
+        Returns
+        -------
+        wumpus_contribution: float
+
+
+        Production Rules
+        ----------------
+        IF a square doesn't have a stench,
+        THEN it can't have a Wumpus risk contribution.
+
+        """
+
+        if square not in self._wumpus_risk_contribution_cache:
+
+            if square not in self.percepts or (
+                not self.percepts[square].stench
+            ):
+                return 0
+
+            self._wumpus_risk_contribution_cache[square] = 1 / self.unsafe_neighbor_count(
+                square
+            )
+
+        return self._wumpus_risk_contribution_cache[square]
 
     def _update_risk_contribution(self, source: Square) -> None:
         """
@@ -367,6 +403,8 @@ class WorkingMemory:
                     n in self.potential_wumpus and source in self.potential_wumpus[n]
                 ):
                     self._update_total_risk(n, old_contribution, source)
+
+    
 
     def total_risk(self, square: Square) -> float:
         """
@@ -478,8 +516,27 @@ class WorkingMemory:
                 there_is_safe_and_unexplored_square = True
 
         if not there_is_safe_and_unexplored_square:
-            if not self.potential_wumpus:
+            if self.potential_wumpus:
+                if self.known_wumpus_location:
+                    shoot_to_square = self.known_wumpus_location
 
+                else:
+
+
+            elif not self.potential_wumpus:
+
+                go_to_square = min(
+                    self._total_risk_cache,
+                    key=lambda square: (
+                        self._total_risk_cache[square],
+                        -self._unvisited_neighbor_count_cache.get(square, 0),
+                        -self._suspected_dangers_in_neighbors_count_cache.get(
+                            square, 0
+                        ),
+                    ),
+                )
+
+                """
                 # THEN we pick the lowest-risk neighbor
                 minimum_risk = min(self._total_risk_cache.values())
                 minimum_risk_candidates = [
@@ -512,6 +569,7 @@ class WorkingMemory:
                 ]
 
                 go_to_square = maximum_suspected_danger_neighbors_candidates[0]
+                """
 
         accion = "N"
         direccion = "N"
