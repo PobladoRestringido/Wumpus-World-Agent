@@ -91,6 +91,11 @@ class WorkingMemory:
             f"Risk contributions: {self.risk_contributions_per_source_cache}\n"
         )
 
+    """
+    ADDING NEW FACTS
+    ----------------
+    """
+
     def map_percept(self, cur_square: Square, percept: PerceptionVector) -> None:
         """
         Maps a square to a perception vector.
@@ -218,7 +223,7 @@ class WorkingMemory:
         if not self.is_safe(square):
             self.potential_pits.setdefault(square, set()).add(source)
 
-        self.total_risk(square)
+        self.total_pit_risk(square)
 
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
@@ -232,7 +237,7 @@ class WorkingMemory:
         if not self.known_wumpus_location and not self.is_safe(square):
             self.potential_wumpus.setdefault(square, set()).add(source)
 
-        self.total_risk(square)
+        self.total_wumpus_risk(square)
 
         self.wumpus_risk_contribution(square)  # compute lazily
 
@@ -287,6 +292,11 @@ class WorkingMemory:
             False otherwise.
         """
         return square in self.potential_wumpus
+
+    """
+    RISK MANAGEMENT
+    -----------------
+    """
 
     def unsafe_neighbor_count(self, square: Square) -> int:
         """
@@ -351,56 +361,10 @@ class WorkingMemory:
     def total_combined_risk(self, square: Square) -> float:
         return self.total_pit_risk(square) + self.total_wumpus_risk(square)
 
-    def risk_contribution(self, square: Square) -> float:
-        """
-        Returns risk contribution of a given source of stench/breeze.
-
-        Squares that don't contain stench/breeze can't have risk contributions.
-
-        Returns
-        -------
-        contribution: float
-
-
-        Production Rules
-        ----------------
-        IF a square doesn't have a stench/breeze,
-        THEN it can't have a risk contribution.
-
-        """
-
-        if square not in self._risk_contribution_cache:
-
-            if square not in self.percepts or (
-                not self.percepts[square].breeze and not self.percepts[square].stench
-            ):
-                return 0
-
-            self._risk_contribution_cache[square] = 1 / self.unsafe_neighbor_count(
-                square
-            )
-
-        return self._risk_contribution_cache[square]
-
-    def total_risk(self, square: Square) -> float:
-        """
-        Returns the total risk value of a square.
-
-        Total risk is given by the sum of all risk contributions coming from different
-        sources.
-
-        """
-
-        if square not in self._total_risk_cache:
-            sources: set = self.potential_pits[square].union(
-                self.potential_wumpus[square]
-            )
-
-            individual_risk_contributions = (self.risk_contribution(s) for s in sources)
-
-            self._total_risk_cache[square] = sum(individual_risk_contributions)
-
-        return self._total_risk_cache[square]
+    """
+    PSEUDO GETTERS
+    --------------
+    """
 
     def has_breeze(self, s: Square) -> bool:
         """
