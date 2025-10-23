@@ -37,7 +37,10 @@ class RiskCachingTestCase(unittest.TestCase):
         self.assertEqual(self.mem.total_combined_risk(Square(2, 3)), 0)
 
     def test_marking_square_safe_updates_cached_risks(self):
-        self.assertEqual(True, False)
+        self.mem.map_percept(Square(row=2, column=1), PerceptionVector(breeze=True))
+        self.mem.mark_safe(Square(1, 1))
+
+        self.assertAlmostEqual(self.mem.pit_risk_contribution(Square(2, 1)), 1 / 3)
 
     def test_breeze_and_stench_make_neighbors_have_expected_risks(self):
 

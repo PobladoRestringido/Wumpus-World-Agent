@@ -7,7 +7,7 @@ import unittest
 class TestAddingTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.mem = WorkingMemory(3, 3)
+        self.mem = WorkingMemory(4, 4)
         self.center = Square(1, 1)
 
     def test_mapping_perceptions_makes_neighbors_potential_dangers(self):
