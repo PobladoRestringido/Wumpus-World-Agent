@@ -512,6 +512,9 @@ class WorkingMemory:
                 ]
 
                 go_to_square = maximum_suspected_danger_neighbors_candidates[0]
+            
+            else: # there are suspected wumpus locations
+                square_to_shoot = max((sq for sq in self.potential_wumpus), key=lambda sq: 
 
         accion = "N"
         direccion = "N"
@@ -526,3 +529,64 @@ class WorkingMemory:
             accion = "O"
         # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
         return (accion, direccion)
+
+    # El siguiente código lo tendréis que integrar en vuestra clase del agente. Notad que la función buscarBackTrackingRecursivo
+    #  utiliza las propiedades de clase maxFilas y maxCols. Si en vuestro código las habéis llamado de otra manera, tendréis que modificar
+    #  este código para que coincida.
+
+    # Método para buscar un camino entre dos posiciones del mundo utilizando una lista de casillas seguras
+    # Este método utiliza una aproximación basada en backtracking
+    # posInicial y posFinal son tuplas (fila, col) con las posiciones de inicio y fin
+    # listaSeguras es un conjunto de casillas seguras
+    # devolverá una lista con las casillas que han de visitarse para llegar de inicio a fin o una lista vacía si el camino no existe
+    # NO es un algoritmo inteligente, no devuelve el camino más corto, devuelve un camino
+    def buscarCamino(self, posInicial, posFinal, listaSeguras) -> list[Square]:
+        """
+        Returns
+        -------
+        path: list[Square]
+        """
+        vistoSet = {posInicial}
+        solucion = [posInicial]
+        if not self.buscarBackTrackingRecursivo(
+            posFinal, solucion, listaSeguras, vistoSet
+        ):
+            solucion.pop()
+        return solucion
+
+    # backtracking recursivo para búsqueda de un camino
+    # svisto es un conjunto de casillas ya visitadas, para no volver a pasar por el mismo sitio
+    def buscarBackTrackingRecursivo(self, objetivo, sol, lseguras, svisto):
+        (fila, col) = sol[-1]
+        if (fila, col) == objetivo:
+            return True
+        ret = False
+        # construimos la lista de las próximas visitables
+        visitables = []
+        # al norte
+        sig = (fila + 1, col)
+        if fila < self.n_rows - 1 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al sur
+        sig = (fila - 1, col)
+        if fila > 0 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al este
+        sig = (fila, col + 1)
+        if col < self.n_columns - 1 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al oeste
+        sig = (fila, col - 1)
+        if col > 0 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+
+        for siguiente in visitables:
+            sol.append(siguiente)
+            svisto.add(siguiente)
+            ret = self.buscarBackTrackingRecursivo(objetivo, sol, lseguras, svisto)
+            if ret:
+                break
+            else:
+                sol.pop()
+
+        return ret
