@@ -1,6 +1,7 @@
 from square import Square
 from perception_vector import PerceptionVector
 import random
+from typing import Callable
 
 
 class WorkingMemory:
@@ -65,8 +66,35 @@ class WorkingMemory:
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
         self._unvisited_neighbor_count_cache: dict[Square, int] = {}
         self._suspected_dangers_in_neighbors_count_cache: dict[Square, int] = {}
-        self._risk_contribution_cache: dict[Square, float] = {}
+        self._pit_risk_contribution_cache: dict[Square, float] = {}
+        self._pit_total_risk_cache: dict[Square, float] = {}
         self._total_risk_cache: dict[Square, float] = {}
+
+        self._wumpus_risk_contribution_cache: dict[Square, float] = {}
+        self._wumpus_total_risk_cache: dict[Square, float] = {}
+
+    def __str__(self) -> str:
+        """
+        Exposes all attributes in printable format.
+        """
+        return (
+            f"Row number: {self.n_rows}\n"
+            f"Column number: {self.n_columns}\n"
+            f"Visited squares: {self.visited_squares_set}\n"
+            f"Safe squares: {self.known_safe_squares_set}\n"
+            f"Potential pits: {self.potential_pits}\n"
+            f"Potential wumpus: {self.potential_wumpus}\n"
+            f"Confirmed pits: {self.confirmed_pits}\n"
+            f"Confirmed wumpus: {self.known_wumpus_location}\n"
+            f"Percepts: {self.percepts}\n"
+            f"Unsafe neighbor count: {self._unsafe_neighbor_count_cache}\n"
+            f"Risk contributions: {self.risk_contributions_per_source_cache}\n"
+        )
+
+    """
+    ADDING NEW FACTS
+    ----------------
+    """
 
     def map_percept(self, cur_square: Square, percept: PerceptionVector) -> None:
         """
@@ -105,10 +133,12 @@ class WorkingMemory:
         if percept.breeze:
             for neighbor in neighbors:
                 self.add_potential_pit(square=neighbor, source=cur_square)
+            self.get_pit_risk_contribution(source=cur_square)
 
         if percept.stench:
             for neighbor in neighbors:
                 self.add_potential_wumpus(square=neighbor, source=cur_square)
+            self.get_wumpus_risk_contribution(source=cur_square)
 
     def mark_visited(self, square: Square) -> None:
         """
@@ -152,30 +182,23 @@ class WorkingMemory:
 
         # Update neighbor counts: each neighbor has one fewer unsafe neighbor
         for neighbor in square.neighbors(self.n_rows, self.n_columns):
-            if neighbor in self._unsafe_neighbor_count_cache:
+            self._update_unsafe_neighbor_count(neighbor)
+            new_count = self.get_unsafe_neighbor_count(neighbor)
 
-                new_count = max(0, self._unsafe_neighbor_count_cache[neighbor] - 1)
+            if new_count == 1 and self.has_stench(neighbor):
+                # If a stench square has had its number of unsafe neighbors reduced to 1, then we know that neighbor to surely be the wumpus location.
+                for great_neighbor in neighbor.neighbors(self.n_rows, self.n_columns):
+                    if not self.is_safe(great_neighbor):
+                        self.confirm_wumpus(great_neighbor)
+                        break
 
-                self._unsafe_neighbor_count_cache[neighbor] = new_count
-
-                if new_count == 1 and self.has_stench(neighbor):
-                    # If a stench square has had its number of unsafe neighbors reduced to 1, then we know that neighbor to surely be the wumpus location.
-                    for great_neighbor in neighbor.neighbors(
-                        self.n_rows, self.n_columns
-                    ):
-                        if not self.is_safe(great_neighbor):
-                            self.confirm_wumpus(great_neighbor)
-                            break
-
-                if new_count == 1 and self.has_breeze(neighbor):
-                    # If a breeze square has had its number of unsafe neighbors reduced
-                    # to 1, then we know that neighbor to surely be a pit.
-                    for great_neighbor in neighbor.neighbors(
-                        self.n_rows, self.n_columns
-                    ):
-                        if not self.is_safe(great_neighbor):
-                            self.confirm_pit(great_neighbor)
-                            break
+            if new_count == 1 and self.has_breeze(neighbor):
+                # If a breeze square has had its number of unsafe neighbors reduced
+                # to 1, then we know that neighbor to surely be a pit.
+                for great_neighbor in neighbor.neighbors(self.n_rows, self.n_columns):
+                    if not self.is_safe(great_neighbor):
+                        self.confirm_pit(great_neighbor)
+                        break
 
             if neighbor in self._suspected_dangers_in_neighbors_count_cache:
                 new_count = max(
@@ -192,10 +215,9 @@ class WorkingMemory:
         IF a square is known to be safe
         THEN it can't be marked as a potential pit.
         """
+
         if not self.is_safe(square):
             self.potential_pits.setdefault(square, set()).add(source)
-
-        self.total_risk(square)
 
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
@@ -208,8 +230,6 @@ class WorkingMemory:
         """
         if not self.known_wumpus_location and not self.is_safe(square):
             self.potential_wumpus.setdefault(square, set()).add(source)
-
-        self.total_risk(square)
 
     def confirm_pit(self, square: Square) -> None:
         """
@@ -239,6 +259,9 @@ class WorkingMemory:
         """
         return square in self.known_safe_squares_set
 
+    def is_visited(self, square: Square) -> bool:
+        return square in self.percepts
+
     def is_potential_pit(self, square: Square) -> bool:
         """
         Checks whether a square is suspected to be a pit.
@@ -263,7 +286,24 @@ class WorkingMemory:
         """
         return square in self.potential_wumpus
 
-    def unsafe_neighbor_count(self, square: Square) -> int:
+    """
+    CACHED RISK GETTERS
+    -------------------
+    """
+
+    def has_breeze(self, s: Square) -> bool:
+        """
+        Returns whether we know a square to contain breeze.
+        """
+        return s in self.percepts and self.percepts[s].breeze
+
+    def has_stench(self, s: Square) -> bool:
+        """
+        Returns whether we know a square to contain stench.
+        """
+        return s in self.percepts and self.percepts[s].stench
+
+    def get_unsafe_neighbor_count(self, square: Square) -> int:
         """
         Returns count of unsafe neighbors for a given square.
 
@@ -297,153 +337,54 @@ class WorkingMemory:
 
         return self._unsafe_neighbor_count_cache[square]
 
-    def _update_unsafe_neighbor_count(self, square: Square) -> None:
-        """
-        Decreases the count of unsafe neighbors for a square by 1.
-
-        To be invoked on `source` when a suspected pit/wumpus is confirmed safe.
-
-        """
-        if square in self._unsafe_neighbor_count_cache:
-            self._unsafe_neighbor_count_cache[square] = min(
-                0, self._unsafe_neighbor_count_cache[square] - 1
-            )
-
-        self._update_risk_contribution(square)
-
-    def risk_contribution(self, square: Square) -> float:
-        """
-        Returns risk contribution of a given source of stench/breeze.
-
-        Squares that don't contain stench/breeze can't have risk contributions.
-
-        Returns
-        -------
-        contribution: float
-
-
-        Production Rules
-        ----------------
-        IF a square doesn't have a stench/breeze,
-        THEN it can't have a risk contribution.
-
-        """
-
-        if square not in self._risk_contribution_cache:
-
-            if square not in self.percepts or (
-                not self.percepts[square].breeze and not self.percepts[square].stench
-            ):
-                return 0
-
-            self._risk_contribution_cache[square] = 1 / self.unsafe_neighbor_count(
-                square
-            )
-
-        return self._risk_contribution_cache[square]
-
-    def _update_risk_contribution(self, source: Square) -> None:
-        """
-        Updates the risk contribution of a square.
-
-        To be invoked when the square's `unsafe_neighbor_count` changes.
-
-        Notes
-        -----
-        When the risk contribution of a source is updated, all potential dangers that
-        have that square as a source have their total risks updated.
-        """
-
-        if source in self._risk_contribution_cache:
-            old_contribution: float = self.risk_contribution(source)
-
-            self._risk_contribution_cache[source] = 1 / self.unsafe_neighbor_count(
-                source
-            )
-
-            neighbors = source.neighbors(self.n_rows, self.n_columns)
-            for n in neighbors:
-                if (n in self.potential_pits and source in self.potential_pits[n]) or (
-                    n in self.potential_wumpus and source in self.potential_wumpus[n]
-                ):
-                    self._update_total_risk(n, old_contribution, source)
-
-    def total_risk(self, square: Square) -> float:
-        """
-        Returns the total risk value of a square.
-
-        Total risk is given by the sum of all risk contributions coming from different
-        sources.
-
-        """
-
-        if square not in self._total_risk_cache:
-            sources: set = self.potential_pits[square].union(
-                self.potential_wumpus[square]
-            )
-
-            individual_risk_contributions = (self.risk_contribution(s) for s in sources)
-
-            self._total_risk_cache[square] = sum(individual_risk_contributions)
-
-        return self._total_risk_cache[square]
-
-    def _update_total_risk(
-        self, square: Square, old_source_contribution: float, updated_source: Square
-    ):
-        """
-        Updates the total risk of a given square. To be run when updating the risk
-        contribution of one of the sources.
-
-        """
-
-        if square in self._total_risk_cache:
-            self._total_risk_cache[square] = (
-                self._total_risk_cache[square]
-                - old_source_contribution
-                + self.risk_contribution(updated_source)
-            )
-
-    def __str__(self) -> str:
-        """
-        Exposes all attributes in printable format.
-        """
-        return (
-            f"Row number: {self.n_rows}\n"
-            f"Column number: {self.n_columns}\n"
-            f"Visited squares: {self.visited_squares_set}\n"
-            f"Safe squares: {self.known_safe_squares_set}\n"
-            f"Potential pits: {self.potential_pits}\n"
-            f"Potential wumpus: {self.potential_wumpus}\n"
-            f"Confirmed pits: {self.confirmed_pits}\n"
-            f"Confirmed wumpus: {self.known_wumpus_location}\n"
-            f"Percepts: {self.percepts}\n"
-            f"Unsafe neighbor count: {self._unsafe_neighbor_count_cache}\n"
-            f"Risk contributions: {self.risk_contributions_per_source_cache}\n"
+    def get_pit_risk_contribution(self, source: Square) -> float:
+        return self._get_risk_contribution_generic_threat_type(
+            source, self._pit_risk_contribution_cache, condition=self.has_breeze(source)
         )
 
-    def has_breeze(self, s: Square) -> bool:
-        """
-        Returns whether we know a square to contain breeze.
-        """
-        return s in self.percepts and self.percepts[s].breeze
+    def get_wumpus_risk_contribution(self, source: Square) -> float:
+        return self._get_risk_contribution_generic_threat_type(
+            source, self._wumpus_risk_contribution_cache, self.has_stench(source)
+        )
 
-    def has_stench(self, s: Square) -> bool:
-        """
-        Returns whether we know a square to contain stench.
-        """
-        return s in self.percepts and self.percepts[s].stench
+    def get_total_pit_risk(self, square: Square) -> float:
+        return self._get_total_risk_generic_threat_type(
+            square,
+            self._pit_total_risk_cache,
+            self.potential_pits,
+            self._pit_risk_contribution_cache,
+        )
 
-    def unvisited_neighbor_count(self, s: Square) -> int:
-        if s not in self._unvisited_neighbor_count_cache:
+    def get_total_wumpus_risk(self, square: Square) -> float:
+        return self._get_total_risk_generic_threat_type(
+            square,
+            self._wumpus_total_risk_cache,
+            self.potential_wumpus,
+            self._wumpus_risk_contribution_cache,
+        )
 
-            neighbors = s.neighbors(self.n_rows, self.n_columns)
+    def get_total_combined_risk(self, square: Square) -> float:
+        return self.get_total_pit_risk(square) + self.get_total_wumpus_risk(square)
 
-            self._unvisited_neighbor_count_cache[s] = sum(
-                1 for n in neighbors if n not in self.visited_squares_set
-            )
+    """
+    CACHED RISK UPDATERS
+    --------------------
+    """
 
-        return self._unvisited_neighbor_count_cache[s]
+    def update_pit_risk_contribution(self, source: Square):
+        self._update_risk_contribution_generic_threat_type(
+            source, self._pit_risk_contribution_cache, self._pit_total_risk_cache
+        )
+
+    def update_wumpus_risk_contribution(self, source: Square):
+        self._update_risk_contribution_generic_threat_type(
+            source, self._wumpus_risk_contribution_cache, self._wumpus_total_risk_cache
+        )
+
+    """
+    PSEUDO GETTERS
+    --------------
+    """
 
     def suspected_dangers_in_neighbors_count(self, s: Square) -> int:
         if s not in self._suspected_dangers_in_neighbors_count_cache:
@@ -456,6 +397,139 @@ class WorkingMemory:
             self._suspected_dangers_in_neighbors_count_cache[s] = count
 
         return self._suspected_dangers_in_neighbors_count_cache[s]
+
+    """
+    CACHED RISK GETTERS GENERIC
+    ---------------------------
+    """
+
+    def _get_risk_contribution_generic_threat_type(
+        self,
+        source: Square,
+        risk_contribution_cache_generic: dict[Square, float],
+        condition: bool,
+    ) -> float:
+        """
+        Retrieve risk contribution of `source`, computing if not cached.
+        """
+
+        if source not in risk_contribution_cache_generic:
+            if not condition:
+                risk_contribution_cache_generic[source] = 0.0
+
+            else:
+                count = self.get_unsafe_neighbor_count(source)
+                risk_contribution_cache_generic[source] = 1 / count if count else 0
+
+        return risk_contribution_cache_generic[source]
+
+    def _get_total_risk_generic_threat_type(
+        self,
+        square: Square,
+        total_risk_cache_generic: dict[Square, float],
+        sources_map: dict[Square, set[Square]],
+        risk_contribution_map: dict[Square, float],
+    ) -> float:
+        """
+        Retrieve total risk, computing if not cached.
+        """
+
+        if square not in total_risk_cache_generic:
+            sources = sources_map.get(square, set())
+            total_risk_cache_generic[square] = sum(
+                risk_contribution_map.get(s, 0) for s in sources
+            )
+
+        return total_risk_cache_generic[square]
+
+    """
+    CACHED RISK UPDATERS GENERIC
+    ----------------------------
+    """
+
+    def _update_unsafe_neighbor_count(self, square: Square) -> None:
+        """
+        Decreases the count of unsafe neighbors for a square by 1.
+
+        To be invoked on `source` when a suspected pit/wumpus is confirmed safe.
+
+        """
+        if square in self._unsafe_neighbor_count_cache:
+            self._unsafe_neighbor_count_cache[square] = max(
+                0, self._unsafe_neighbor_count_cache[square] - 1
+            )
+
+        self.update_pit_risk_contribution(square)
+        self.update_wumpus_risk_contribution(square)
+
+    def _update_risk_contribution_generic_threat_type(
+        self,
+        source: Square,
+        risk_contribution_cache_generic: dict[Square, float],
+        total_risk_cache_generic: dict[Square, float],
+    ) -> None:
+        """
+        Updates the risk contribution of a square.
+
+        To be invoked when the square's `get_unsafe_neighbor_count` changes.
+
+        Notes
+        -----
+        When the risk contribution of a source is updated, all potential dangers that
+        have that square as a source have their total risks updated.
+        """
+
+        if source in risk_contribution_cache_generic:
+            old_contribution = risk_contribution_cache_generic[source]
+
+            unsafe_count = self.get_unsafe_neighbor_count(source)
+            new_contribution = 1 / unsafe_count if unsafe_count != 0 else 0
+            # update cached risk contribution
+            risk_contribution_cache_generic[source] = new_contribution
+
+            # update total risk for neighbors
+            neighbors = source.neighbors(self.n_rows, self.n_columns)
+            for n in neighbors:
+                if (n in self.potential_pits and source in self.potential_pits[n]) or (
+                    n in self.potential_wumpus and source in self.potential_wumpus[n]
+                ):
+                    self._update_total_risk_generic_threat_type(
+                        n, total_risk_cache_generic, old_contribution, new_contribution
+                    )
+
+    def _update_total_risk_generic_threat_type(
+        self,
+        square: Square,
+        total_risk_cache_generic: dict[Square, float],
+        old_source_contribution: float,
+        updated_source_contribution: float,
+    ):
+        """
+        Updates the total risk of a given square. To be run when updating the risk
+        contribution of one of the sources.
+
+        """
+
+        delta = updated_source_contribution - old_source_contribution
+
+        if square in total_risk_cache_generic:
+            total_risk_cache_generic[square] = total_risk_cache_generic[square] + delta
+
+    """
+    DECISION MAKING
+    ---------------
+    """
+
+    def get_unvisited_neighbor_count(self, s: Square) -> int:
+        if s not in self._unvisited_neighbor_count_cache:
+
+            neighbors = s.neighbors(self.n_rows, self.n_columns)
+
+            self._unvisited_neighbor_count_cache[s] = sum(
+                1 for n in neighbors if n not in self.visited_squares_set
+            )
+
+        return self._unvisited_neighbor_count_cache[s]
 
     def tomarDecision(self, current_square: Square) -> tuple[str, str]:
         """
@@ -478,8 +552,27 @@ class WorkingMemory:
                 there_is_safe_and_unexplored_square = True
 
         if not there_is_safe_and_unexplored_square:
-            if not self.potential_wumpus:
+            if self.potential_wumpus:
+                if self.known_wumpus_location:
+                    shoot_to_square = self.known_wumpus_location
 
+                else:
+                    pass
+
+            elif not self.potential_wumpus:
+
+                go_to_square = min(
+                    self._total_risk_cache,
+                    key=lambda square: (
+                        self._total_risk_cache[square],
+                        -self._unvisited_neighbor_count_cache.get(square, 0),
+                        -self._suspected_dangers_in_neighbors_count_cache.get(
+                            square, 0
+                        ),
+                    ),
+                )
+
+                """
                 # THEN we pick the lowest-risk neighbor
                 minimum_risk = min(self._total_risk_cache.values())
                 minimum_risk_candidates = [
@@ -512,9 +605,7 @@ class WorkingMemory:
                 ]
 
                 go_to_square = maximum_suspected_danger_neighbors_candidates[0]
-            
-            else: # there are suspected wumpus locations
-                square_to_shoot = max((sq for sq in self.potential_wumpus), key=lambda sq: 
+                """
 
         accion = "N"
         direccion = "N"
@@ -529,64 +620,3 @@ class WorkingMemory:
             accion = "O"
         # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
         return (accion, direccion)
-
-    # El siguiente código lo tendréis que integrar en vuestra clase del agente. Notad que la función buscarBackTrackingRecursivo
-    #  utiliza las propiedades de clase maxFilas y maxCols. Si en vuestro código las habéis llamado de otra manera, tendréis que modificar
-    #  este código para que coincida.
-
-    # Método para buscar un camino entre dos posiciones del mundo utilizando una lista de casillas seguras
-    # Este método utiliza una aproximación basada en backtracking
-    # posInicial y posFinal son tuplas (fila, col) con las posiciones de inicio y fin
-    # listaSeguras es un conjunto de casillas seguras
-    # devolverá una lista con las casillas que han de visitarse para llegar de inicio a fin o una lista vacía si el camino no existe
-    # NO es un algoritmo inteligente, no devuelve el camino más corto, devuelve un camino
-    def buscarCamino(self, posInicial, posFinal, listaSeguras) -> list[Square]:
-        """
-        Returns
-        -------
-        path: list[Square]
-        """
-        vistoSet = {posInicial}
-        solucion = [posInicial]
-        if not self.buscarBackTrackingRecursivo(
-            posFinal, solucion, listaSeguras, vistoSet
-        ):
-            solucion.pop()
-        return solucion
-
-    # backtracking recursivo para búsqueda de un camino
-    # svisto es un conjunto de casillas ya visitadas, para no volver a pasar por el mismo sitio
-    def buscarBackTrackingRecursivo(self, objetivo, sol, lseguras, svisto):
-        (fila, col) = sol[-1]
-        if (fila, col) == objetivo:
-            return True
-        ret = False
-        # construimos la lista de las próximas visitables
-        visitables = []
-        # al norte
-        sig = (fila + 1, col)
-        if fila < self.n_rows - 1 and sig in lseguras and sig not in svisto:
-            visitables.append(sig)
-        # al sur
-        sig = (fila - 1, col)
-        if fila > 0 and sig in lseguras and sig not in svisto:
-            visitables.append(sig)
-        # al este
-        sig = (fila, col + 1)
-        if col < self.n_columns - 1 and sig in lseguras and sig not in svisto:
-            visitables.append(sig)
-        # al oeste
-        sig = (fila, col - 1)
-        if col > 0 and sig in lseguras and sig not in svisto:
-            visitables.append(sig)
-
-        for siguiente in visitables:
-            sol.append(siguiente)
-            svisto.add(siguiente)
-            ret = self.buscarBackTrackingRecursivo(objetivo, sol, lseguras, svisto)
-            if ret:
-                break
-            else:
-                sol.pop()
-
-        return ret
