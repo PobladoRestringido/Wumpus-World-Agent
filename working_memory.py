@@ -546,20 +546,31 @@ class WorkingMemory:
                 - Direction in which to shoot the arrow (if relevant).
 
         """
+        go_to_square = None
+        shoot_to_square = None
+
         there_is_safe_and_unexplored_square = False
         for known_safe in self.known_safe_squares_set:
             if known_safe not in self.visited_squares_set:
                 there_is_safe_and_unexplored_square = True
 
         if not there_is_safe_and_unexplored_square:
-            if self.potential_wumpus:
+
+            if self.potential_wumpus:  # we suspect a wumpus location
                 if self.known_wumpus_location:
                     shoot_to_square = self.known_wumpus_location
 
                 else:
-                    pass
+                    # pick square with highest wumpus risk
+                    shoot_to_square = max(
+                        (sq for sq in self.potential_wumpus),
+                        key=lambda x: (
+                            self.get_total_wumpus_risk(x),
+                            self.get_unvisited_neighbor_count(x),
+                        ),
+                    )
 
-            elif not self.potential_wumpus:
+            elif not self.potential_wumpus:  # there's no suspected wumpus location
 
                 go_to_square = min(
                     self._total_risk_cache,
