@@ -549,12 +549,12 @@ class WorkingMemory:
         go_to_square = None
         shoot_to_square = None
 
-        there_is_safe_and_unexplored_square = False
-        for known_safe in self.known_safe_squares_set:
-            if known_safe not in self.visited_squares_set:
-                there_is_safe_and_unexplored_square = True
+        # generate safe and unvisited squares
+        safe_unvisited_squares = (
+            sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
+        )
 
-        if not there_is_safe_and_unexplored_square:
+        if not safe_unvisited_squares:
 
             if self.potential_wumpus:  # we suspect a wumpus location
                 if self.known_wumpus_location:
@@ -616,7 +616,14 @@ class WorkingMemory:
                 ]
 
                 go_to_square = maximum_suspected_danger_neighbors_candidates[0]
+        
                 """
+
+        elif safe_unvisited_squares:
+            go_to_square = max(
+                safe_unvisited_squares,
+                key=lambda x: self.get_unvisited_neighbor_count(x),
+            )
 
         accion = "N"
         direccion = "N"
