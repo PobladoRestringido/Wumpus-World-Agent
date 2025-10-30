@@ -74,7 +74,7 @@ class WorkingMemory:
         self._wumpus_risk_contribution_cache: dict[Square, float] = {}
         self._wumpus_total_risk_cache: dict[Square, float] = {}
 
-        self._moves_stack = []
+        self._moves_stack: list[tuple[int, int]] = []
 
     def __str__(self) -> str:
         """
@@ -549,104 +549,110 @@ class WorkingMemory:
                 - Direction in which to shoot the arrow (if relevant).
 
         """
-        go_to_square = None
-        shoot_to_square = None
+        if not self._moves_stack:
+            go_to_square = None
+            shoot_to_square = None
 
-        # generate safe and unvisited squares
-        safe_unvisited_squares = (
-            sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
-        )
+            # generate safe and unvisited squares
+            safe_unvisited_squares = (
+                sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
+            )
 
-        if not safe_unvisited_squares:
+            if not safe_unvisited_squares:
 
-            if self.potential_wumpus:  # we suspect a wumpus location
-                if self.known_wumpus_location:
-                    shoot_to_square = self.known_wumpus_location
+                if self.potential_wumpus:  # we suspect a wumpus location
+                    if self.known_wumpus_location:
+                        shoot_to_square = self.known_wumpus_location
 
-                else:
-                    # pick square with highest wumpus risk
-                    shoot_to_square = max(
-                        (sq for sq in self.potential_wumpus),
-                        key=lambda x: (
-                            self.get_total_wumpus_risk(x),
-                            self.get_unvisited_neighbor_count(x),
+                    else:
+                        # pick square with highest wumpus risk
+                        shoot_to_square = max(
+                            (sq for sq in self.potential_wumpus),
+                            key=lambda x: (
+                                self.get_total_wumpus_risk(x),
+                                self.get_unvisited_neighbor_count(x),
+                            ),
+                        )
+
+                elif not self.potential_wumpus:  # there's no suspected wumpus location
+
+                    go_to_square = min(
+                        self._total_risk_cache,
+                        key=lambda square: (
+                            self._total_risk_cache[square],
+                            -self._unvisited_neighbor_count_cache.get(square, 0),
+                            -self._suspected_dangers_in_neighbors_count_cache.get(
+                                square, 0
+                            ),
                         ),
                     )
 
-            elif not self.potential_wumpus:  # there's no suspected wumpus location
+                    """
+                    # THEN we pick the lowest-risk neighbor
+                    minimum_risk = min(self._total_risk_cache.values())
+                    minimum_risk_candidates = [
+                        sq
+                        for sq, risk in self._total_risk_cache.items()
+                        if risk == minimum_risk
+                    ]
 
-                go_to_square = min(
-                    self._total_risk_cache,
-                    key=lambda square: (
-                        self._total_risk_cache[square],
-                        -self._unvisited_neighbor_count_cache.get(square, 0),
-                        -self._suspected_dangers_in_neighbors_count_cache.get(
-                            square, 0
-                        ),
-                    ),
+                    maximum_unvisited_neighbors_count = max(
+                        unvisited_count
+                        for square, unvisited_count in self._unvisited_neighbor_count_cache.items()
+                        if square in minimum_risk_candidates
+                    )
+                    maximum_unvisited_neighbors_candidates = [
+                        sq
+                        for sq, unvisited_count in self._unvisited_neighbor_count_cache.items()
+                        if unvisited_count == maximum_unvisited_neighbors_count
+                    ]
+
+                    maximum_suspected_danger_neighbors_count = max(
+                        suspected_danger_neighbors_count
+                        for square, suspected_danger_neighbors_count in self._suspected_dangers_in_neighbors_count_cache.items()
+                        if square in maximum_unvisited_neighbors_candidates
+                    )
+                    maximum_suspected_danger_neighbors_candidates = [
+                        sq
+                        for sq, suspected_danger_candidates in self._unvisited_neighbor_count_cache.items()
+                        if suspected_danger_candidates
+                        == maximum_suspected_danger_neighbors_count
+                    ]
+
+                    go_to_square = maximum_suspected_danger_neighbors_candidates[0]
+            
+                    """
+
+            elif safe_unvisited_squares:
+                go_to_square = max(
+                    safe_unvisited_squares,
+                    key=lambda x: self.get_unvisited_neighbor_count(x),
                 )
 
-                """
-                # THEN we pick the lowest-risk neighbor
-                minimum_risk = min(self._total_risk_cache.values())
-                minimum_risk_candidates = [
-                    sq
-                    for sq, risk in self._total_risk_cache.items()
-                    if risk == minimum_risk
-                ]
-
-                maximum_unvisited_neighbors_count = max(
-                    unvisited_count
-                    for square, unvisited_count in self._unvisited_neighbor_count_cache.items()
-                    if square in minimum_risk_candidates
+            if go_to_square is not None:
+                self._moves_stack.extend(
+                    self.buscarCamino(
+                        astuple(current_square),
+                        astuple(go_to_square),
+                        self.known_safe_squares_set,
+                    )
                 )
-                maximum_unvisited_neighbors_candidates = [
-                    sq
-                    for sq, unvisited_count in self._unvisited_neighbor_count_cache.items()
-                    if unvisited_count == maximum_unvisited_neighbors_count
-                ]
 
-                maximum_suspected_danger_neighbors_count = max(
-                    suspected_danger_neighbors_count
-                    for square, suspected_danger_neighbors_count in self._suspected_dangers_in_neighbors_count_cache.items()
-                    if square in maximum_unvisited_neighbors_candidates
-                )
-                maximum_suspected_danger_neighbors_candidates = [
-                    sq
-                    for sq, suspected_danger_candidates in self._unvisited_neighbor_count_cache.items()
-                    if suspected_danger_candidates
-                    == maximum_suspected_danger_neighbors_count
-                ]
-
-                go_to_square = maximum_suspected_danger_neighbors_candidates[0]
-        
-                """
-
-        elif safe_unvisited_squares:
-            go_to_square = max(
-                safe_unvisited_squares,
-                key=lambda x: self.get_unvisited_neighbor_count(x),
-            )
-
-        if go_to_square is not None:
-            self._moves_stack.extend(
-                self.buscarCamino(
-                    astuple(current_square),
-                    astuple(go_to_square),
-                    self.known_safe_squares_set,
-                )
-            )
+        next_square = self._moves_stack.pop(0)
+        delta_y, delta_x = (
+            next_square[0] - current_square.row,
+            next_square[1] - current_square.column,
+        )
 
         accion = "N"
         direccion = "N"
-        actionNumber = random.randint(1, 5)
-        if actionNumber == 0:
+        if delta_y == 1:
             accion = "N"
-        elif actionNumber == 1:
+        elif delta_y == -1:
             accion = "S"
-        elif actionNumber == 2:
+        elif delta_x == 1:
             accion = "E"
-        else:
+        elif delta_x == -1:
             accion = "O"
         # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
         return (accion, direccion)
