@@ -2,6 +2,7 @@ from square import Square
 from perception_vector import PerceptionVector
 import random
 from typing import Callable
+from dataclasses import astuple
 
 
 class WorkingMemory:
@@ -72,6 +73,8 @@ class WorkingMemory:
 
         self._wumpus_risk_contribution_cache: dict[Square, float] = {}
         self._wumpus_total_risk_cache: dict[Square, float] = {}
+
+        self._moves_stack = []
 
     def __str__(self) -> str:
         """
@@ -625,6 +628,15 @@ class WorkingMemory:
                 key=lambda x: self.get_unvisited_neighbor_count(x),
             )
 
+        if go_to_square is not None:
+            self._moves_stack.extend(
+                self.buscarCamino(
+                    astuple(current_square),
+                    astuple(go_to_square),
+                    self.known_safe_squares_set,
+                )
+            )
+
         accion = "N"
         direccion = "N"
         actionNumber = random.randint(1, 5)
@@ -638,3 +650,68 @@ class WorkingMemory:
             accion = "O"
         # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
         return (accion, direccion)
+
+    # El siguiente código lo tendréis que integrar en vuestra clase del agente. Notad que la función buscarBackTrackingRecursivo
+    #  utiliza las propiedades de clase maxFilas y maxCols. Si en vuestro código las habéis llamado de otra manera, tendréis que modificar
+    #  este código para que coincida.
+
+    # Método para buscar un camino entre dos posiciones del mundo utilizando una lista de casillas seguras
+    # Este método utiliza una aproximación basada en backtracking
+    # posInicial y posFinal son tuplas (fila, col) con las posiciones de inicio y fin
+    # listaSeguras es un conjunto de casillas seguras
+    # devolverá una lista con las casillas que han de visitarse para llegar de inicio a fin o una lista vacía si el camino no existe
+    # NO es un algoritmo inteligente, no devuelve el camino más corto, devuelve un camino
+    def buscarCamino(
+        self, posInicial: tuple, posFinal: tuple, listaSeguras: set
+    ) -> list[tuple]:
+        """
+        Returns
+        -------
+        square_stack: list[tuple]
+            Squares that must be visited in order to get to `posFinal` from `posInicial`.
+        """
+
+        vistoSet = {posInicial}
+        solucion = [posInicial]
+        if not self.buscarBackTrackingRecursivo(
+            posFinal, solucion, listaSeguras, vistoSet
+        ):
+            solucion.pop()
+        return solucion
+
+    # backtracking recursivo para búsqueda de un camino
+    # svisto es un conjunto de casillas ya visitadas, para no volver a pasar por el mismo sitio
+    def buscarBackTrackingRecursivo(self, objetivo, sol, lseguras, svisto):
+        (fila, col) = sol[-1]
+        if (fila, col) == objetivo:
+            return True
+        ret = False
+        # construimos la lista de las próximas visitables
+        visitables = []
+        # al norte
+        sig = (fila + 1, col)
+        if fila < self.n_rows - 1 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al sur
+        sig = (fila - 1, col)
+        if fila > 0 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al este
+        sig = (fila, col + 1)
+        if col < self.n_columns - 1 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+        # al oeste
+        sig = (fila, col - 1)
+        if col > 0 and sig in lseguras and sig not in svisto:
+            visitables.append(sig)
+
+        for siguiente in visitables:
+            sol.append(siguiente)
+            svisto.add(siguiente)
+            ret = self.buscarBackTrackingRecursivo(objetivo, sol, lseguras, svisto)
+            if ret:
+                break
+            else:
+                sol.pop()
+
+        return ret
