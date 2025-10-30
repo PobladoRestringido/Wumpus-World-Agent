@@ -1,7 +1,7 @@
 from square import Square
 from perception_vector import PerceptionVector
 import random
-from typing import Callable
+from typing import Callable, Optional
 from dataclasses import astuple
 
 
@@ -534,6 +534,59 @@ class WorkingMemory:
 
         return self._unvisited_neighbor_count_cache[s]
 
+    def _choose_shoot_target(self) -> Optional[Square]:
+        """
+        To be invoked within `tomarDecision`.
+        """
+        if self.known_wumpus_location:
+            return self.known_wumpus_location
+
+        if self.potential_wumpus:
+            return max(
+                self.potential_wumpus,
+                key=lambda x: (
+                    self.get_total_wumpus_risk(x),
+                    self.get_unvisited_neighbor_count(x),
+                ),
+            )
+        return None
+
+    def _choose_move_target(
+        self, safe_unvisited_squares: list[Square]
+    ) -> Optional[Square]:
+        """
+        To be invoked within `tomarDecision`.
+        """
+
+        if safe_unvisited_squares:
+            return max(safe_unvisited_squares, key=self.get_unvisited_neighbor_count)
+
+        return min(
+            self._total_risk_cache,
+            key=lambda square: (
+                self._total_risk_cache[square],
+                -self._unvisited_neighbor_count_cache.get(square, 0),
+                -self._suspected_dangers_in_neighbors_count_cache.get(square, 0),
+            ),
+        )
+
+    def _get_direction(self, from_sq: Square, to_sq: Square) -> str:
+        """
+        To be invoked within `tomarDecision`.
+        """
+
+        dy = to_sq.row - from_sq.row
+        dx = to_sq.column - from_sq.column
+        if dy == 1:
+            return "N"
+        if dy == -1:
+            return "S"
+        if dx == 1:
+            return "E"
+        if dx == -1:
+            return "O"
+        return "N"  # fallback
+
     def tomarDecision(self, current_square: Square) -> tuple[str, str]:
         """
 
@@ -549,87 +602,30 @@ class WorkingMemory:
                 - Direction in which to shoot the arrow (if relevant).
 
         """
+
         if not self._moves_stack:
-            go_to_square = None
-            shoot_to_square = None
-
-            # generate safe and unvisited squares
-            safe_unvisited_squares = (
+            safe_unvisited_squares = [
                 sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
-            )
+            ]
 
-            if not safe_unvisited_squares:
+            shoot_to_square = self._choose_shoot_target()
+            go_to_square = None
 
-                if self.potential_wumpus:  # we suspect a wumpus location
-                    if self.known_wumpus_location:
-                        shoot_to_square = self.known_wumpus_location
-
-                    else:
-                        # pick square with highest wumpus risk
-                        shoot_to_square = max(
-                            (sq for sq in self.potential_wumpus),
-                            key=lambda x: (
-                                self.get_total_wumpus_risk(x),
-                                self.get_unvisited_neighbor_count(x),
-                            ),
-                        )
-
-                elif not self.potential_wumpus:  # there's no suspected wumpus location
-
-                    go_to_square = min(
-                        self._total_risk_cache,
-                        key=lambda square: (
-                            self._total_risk_cache[square],
-                            -self._unvisited_neighbor_count_cache.get(square, 0),
-                            -self._suspected_dangers_in_neighbors_count_cache.get(
-                                square, 0
-                            ),
-                        ),
-                    )
-
-                    """
-                    # THEN we pick the lowest-risk neighbor
-                    minimum_risk = min(self._total_risk_cache.values())
-                    minimum_risk_candidates = [
+            if shoot_to_square:
+                shoot_from_square = next(
+                    (
                         sq
-                        for sq, risk in self._total_risk_cache.items()
-                        if risk == minimum_risk
-                    ]
-
-                    maximum_unvisited_neighbors_count = max(
-                        unvisited_count
-                        for square, unvisited_count in self._unvisited_neighbor_count_cache.items()
-                        if square in minimum_risk_candidates
-                    )
-                    maximum_unvisited_neighbors_candidates = [
-                        sq
-                        for sq, unvisited_count in self._unvisited_neighbor_count_cache.items()
-                        if unvisited_count == maximum_unvisited_neighbors_count
-                    ]
-
-                    maximum_suspected_danger_neighbors_count = max(
-                        suspected_danger_neighbors_count
-                        for square, suspected_danger_neighbors_count in self._suspected_dangers_in_neighbors_count_cache.items()
-                        if square in maximum_unvisited_neighbors_candidates
-                    )
-                    maximum_suspected_danger_neighbors_candidates = [
-                        sq
-                        for sq, suspected_danger_candidates in self._unvisited_neighbor_count_cache.items()
-                        if suspected_danger_candidates
-                        == maximum_suspected_danger_neighbors_count
-                    ]
-
-                    go_to_square = maximum_suspected_danger_neighbors_candidates[0]
-            
-                    """
-
-            elif safe_unvisited_squares:
-                go_to_square = max(
-                    safe_unvisited_squares,
-                    key=lambda x: self.get_unvisited_neighbor_count(x),
+                        for sq in shoot_to_square.neighbors(self.n_rows, self.n_columns)
+                        if self.is_safe(sq)
+                    ),
+                    None,
                 )
+                if shoot_from_square:
+                    go_to_square = shoot_from_square
+            else:
+                go_to_square = self._choose_move_target(safe_unvisited_squares)
 
-            if go_to_square is not None:
+            if go_to_square:
                 self._moves_stack.extend(
                     self.buscarCamino(
                         astuple(current_square),
@@ -637,25 +633,13 @@ class WorkingMemory:
                         self.known_safe_squares_set,
                     )
                 )
+                if shoot_to_square and shoot_from_square:
+                    direction = self._get_direction(shoot_from_square, shoot_to_square)
+                    self._moves_stack.append(("D", direction))
 
         next_square = self._moves_stack.pop(0)
-        delta_y, delta_x = (
-            next_square[0] - current_square.row,
-            next_square[1] - current_square.column,
-        )
-
-        accion = "N"
-        direccion = "N"
-        if delta_y == 1:
-            accion = "N"
-        elif delta_y == -1:
-            accion = "S"
-        elif delta_x == 1:
-            accion = "E"
-        elif delta_x == -1:
-            accion = "O"
-        # base de conocimiento: conjunto de reglas que permiten tomar una decisión sobre la acción a realizar
-        return (accion, direccion)
+        accion = self._get_direction(current_square, Square(*next_square))
+        return (accion, accion if accion != "D" else "N")
 
     # El siguiente código lo tendréis que integrar en vuestra clase del agente. Notad que la función buscarBackTrackingRecursivo
     #  utiliza las propiedades de clase maxFilas y maxCols. Si en vuestro código las habéis llamado de otra manera, tendréis que modificar
