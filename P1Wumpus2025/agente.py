@@ -86,11 +86,10 @@ class Agente:
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
         self._unvisited_neighbor_count_cache: dict[Square, int] = {}
         self._suspected_dangers_in_neighbors_count_cache: dict[Square, int] = {}
-        self._pit_risk_contribution_cache: dict[Square, float] = {}
-        self._pit_total_risk_cache: dict[Square, float] = {}
-        self._total_risk_cache: dict[Square, float] = {}
 
+        self._pit_risk_contribution_cache: dict[Square, float] = {}
         self._wumpus_risk_contribution_cache: dict[Square, float] = {}
+        self._pit_total_risk_cache: dict[Square, float] = {}
         self._wumpus_total_risk_cache: dict[Square, float] = {}
 
         self._moves_stack: list[tuple[int, int]] = []
@@ -594,9 +593,9 @@ class Agente:
             return max(safe_unvisited_squares, key=self.get_unvisited_neighbor_count)
 
         return min(
-            self._total_risk_cache,
+            self._pit_total_risk_cache.keys() | self._wumpus_total_risk_cache.keys(),
             key=lambda square: (
-                self._total_risk_cache[square],
+                self.get_total_combined_risk(square),
                 -self._unvisited_neighbor_count_cache.get(square, 0),
                 -self._suspected_dangers_in_neighbors_count_cache.get(square, 0),
             ),
@@ -705,7 +704,7 @@ class Agente:
             posFinal, solucion, listaSeguras, vistoSet
         ):
             solucion.pop()
-        return solucion
+        return solucion[1::]
 
     # backtracking recursivo para búsqueda de un camino
     # svisto es un conjunto de casillas ya visitadas, para no volver a pasar por el mismo sitio
@@ -718,19 +717,27 @@ class Agente:
         visitables = []
         # al norte
         sig = (fila + 1, col)
-        if fila < self.n_rows - 1 and sig in lseguras and sig not in svisto:
+        if (
+            fila < self.n_rows - 1
+            and (sig in lseguras or sig == objetivo)
+            and sig not in svisto
+        ):
             visitables.append(sig)
         # al sur
         sig = (fila - 1, col)
-        if fila > 0 and sig in lseguras and sig not in svisto:
+        if fila > 0 and (sig in lseguras or sig == objetivo) and sig not in svisto:
             visitables.append(sig)
         # al este
         sig = (fila, col + 1)
-        if col < self.n_columns - 1 and sig in lseguras and sig not in svisto:
+        if (
+            col < self.n_columns - 1
+            and (sig in lseguras or sig == objetivo)
+            and sig not in svisto
+        ):
             visitables.append(sig)
         # al oeste
         sig = (fila, col - 1)
-        if col > 0 and sig in lseguras and sig not in svisto:
+        if col > 0 and (sig in lseguras or sig == objetivo) and sig not in svisto:
             visitables.append(sig)
 
         for siguiente in visitables:

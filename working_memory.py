@@ -99,7 +99,9 @@ class WorkingMemory:
     ----------------
     """
 
-    def map_percept(self, cur_square: Square, percept: PerceptionVector) -> None:
+    def notificarPercepcion(
+        self, cur_square: Square, percept: PerceptionVector
+    ) -> None:
         """
         Maps a square to a perception vector.
 
