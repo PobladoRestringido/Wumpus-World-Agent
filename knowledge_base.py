@@ -3,6 +3,9 @@ from perception_vector import PerceptionVector
 
 
 class KnowledgeBase:
+    """
+    Only stores facts!
+    """
 
     def __init__(self, row_number: int, column_number: int) -> None:
 
