@@ -12,7 +12,7 @@ class WorkingMemoryTestCase(unittest.TestCase):
 
     def test_map_percept_breeze(self):
         breeze_square = Square(row=2, column=1)
-        self.mem.map_percept(breeze_square, PerceptionVector(breeze=True))
+        self.mem.notificarPercepcion(breeze_square, PerceptionVector(breeze=True))
 
         self.assertTrue(self.mem.is_safe(breeze_square))
         self.assertTrue(self.mem.is_visited(breeze_square))
@@ -48,7 +48,7 @@ class WorkingMemoryTestCase(unittest.TestCase):
 
     def test_map_percept_stench(self):
         stench_square = Square(row=2, column=1)
-        self.mem.map_percept(stench_square, PerceptionVector(stench=True))
+        self.mem.notificarPercepcion(stench_square, PerceptionVector(stench=True))
 
         self.assertTrue(self.mem.is_safe(stench_square))
         self.assertTrue(self.mem.is_visited(stench_square))

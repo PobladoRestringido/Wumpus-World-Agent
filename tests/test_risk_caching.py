@@ -5,15 +5,14 @@ print("sys.path:", sys.path[:5])
 
 
 from working_memory import WorkingMemory
-from square import Square
-from perception_vector import PerceptionVector
+from P1Wumpus2025.agente import Square, PerceptionVector, Agente
 import unittest
 
 
 class RiskCachingTestCase(unittest.TestCase):
 
     def setUp(self) -> None:
-        self.mem = WorkingMemory(4, 4)
+        self.mem = Agente(4, 4)
         self.center = Square(1, 1)
 
     def test_asking_for_risk_contribution_from_unvisited_source_returns_zero(self):
@@ -72,6 +71,21 @@ class RiskCachingTestCase(unittest.TestCase):
 
         self.assertAlmostEqual(
             self.mem.get_total_combined_risk(Square(row=2, column=2)), 2 / 3
+        )
+
+    def test_marking_source_with_breeze_initializes_pit_risk_caches_for_neighbors(self):
+        breeze_source = Square(2, 1)
+        self.mem.map_percept(breeze_source, PerceptionVector(breeze=True))
+        neighbors = breeze_source.neighbors(self.mem.n_rows, self.mem.n_columns)
+
+        self.assertTrue(
+            all(
+                (
+                    n in self.mem._pit_total_risk_cache
+                    and self.mem._pit_total_risk_cache[n] == 0.25
+                )
+                for n in neighbors
+            )
         )
 
 

@@ -101,6 +101,12 @@ class Agente:
     def notificarPercepcion(
         self, pos: tuple[int, int], percepcion: tuple[bool, bool, bool, bool]
     ):
+        sq = Square(*pos)
+        percept = PerceptionVector(*percepcion)
+
+        self.map_percept(sq, percept)
+
+    def map_percept(self, cur_square: Square, percept: PerceptionVector):
         """
         Maps a square to a perception vector.
 
@@ -126,9 +132,7 @@ class Agente:
         # actualización de la base de hechos con la posición y la percepción del agente
         # conjunto de reglas que permiten la actualización de la base de hechos
 
-        cur_square = Square(*pos)
         self._cur_square = cur_square
-        percept = PerceptionVector(*percepcion)
 
         self.percepts[cur_square] = percept
 
@@ -143,9 +147,9 @@ class Agente:
                 self.mark_safe(neighbor)
 
         if percept.breeze:
+            self.get_pit_risk_contribution(source=cur_square)
             for neighbor in neighbors:
                 self.add_potential_pit(square=neighbor, source=cur_square)
-            self.get_pit_risk_contribution(source=cur_square)
 
         if percept.stench:
             for neighbor in neighbors:
@@ -242,7 +246,9 @@ class Agente:
 
     def add_potential_pit(self, square: Square, source: Square) -> None:
         """
-        Marks a square as a potential pit, then adds the source to its mapped set.
+        Marks a square as a potential pit and initializes its cached risk entry.
+
+        If `square` is safe, does nothing.
 
         Production Rules
         ----------------
@@ -250,8 +256,10 @@ class Agente:
         THEN it can't be marked as a potential pit.
         """
 
-        if not self.is_safe(square):
+        if not self.is_safe(square) and not square in self.potential_pits:
             self.potential_pits.setdefault(square, set()).add(source)
+
+            self.get_total_pit_risk(square)
 
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
@@ -470,9 +478,8 @@ class Agente:
 
         if square not in total_risk_cache_generic:
             sources = sources_map.get(square, set())
-            total_risk_cache_generic[square] = sum(
-                risk_contribution_map.get(s, 0) for s in sources
-            )
+            total_risk = sum(risk_contribution_map.get(s, 0) for s in sources)
+            total_risk_cache_generic[square] = total_risk
 
         return total_risk_cache_generic[square]
 
