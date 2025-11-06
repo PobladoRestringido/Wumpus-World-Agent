@@ -11,6 +11,8 @@ import sys
 from tableroWumpus import *
 from jugadorHumano import *
 from agente import *
+from random import seed
+from time import perf_counter
 
 TOTAL_FILAS = 4
 TOTAL_COLUMNAS = 4
@@ -56,6 +58,10 @@ class mundoWumpus:
         else:
             print("Cueva ", self.posActual, " de Mundo Wumpus")
             self.jugador = Agente(numF, numC)
+
+        timestap = perf_counter()
+        self.seed = timestap
+        seed(timestap)
 
     def iniciarJuego(self):
         estaVivo = self.jugador.comenzarJuego(self.maxFilas, self.maxCols)

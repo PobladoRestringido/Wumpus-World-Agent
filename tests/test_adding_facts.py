@@ -22,3 +22,48 @@ class TestAddingTestCase(unittest.TestCase):
         self.assertTrue(self.mem.is_potential_wumpus(Square(3, 3)))
         self.assertTrue(self.mem.is_potential_wumpus(Square(1, 3)))
         self.assertFalse(self.mem.is_potential_wumpus(Square(2, 0)))
+
+    def test_mapping_empty_perception_makes_current_square_have_no_unsafe_neighbors(
+        self,
+    ):
+        square = Square(0, 0)
+        self.mem.map_percept(square, PerceptionVector())
+
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(square), 0)
+
+    def test_visiting_neighbors_updates_unsafe_neighbor_count_correctly(self):
+
+        self.mem.map_percept(Square(0, 0), PerceptionVector())
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 2)
+        self.mem.tomarDecision()
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 2)
+
+        self.mem.map_percept(Square(1, 0), PerceptionVector())
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(2, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 1)
+        self.mem.tomarDecision()
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(2, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 1)
+
+        self.mem.map_percept(Square(1, 1), PerceptionVector(breeze=True))
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(2, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 1)
+        self.mem.tomarDecision()
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 0)), 0)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(2, 0)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 1)

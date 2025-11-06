@@ -88,6 +88,31 @@ class RiskCachingTestCase(unittest.TestCase):
             )
         )
 
+    def test_risk_caches_show_expected_values_after_series_perceptions_and_decisions(
+        self,
+    ):
+        self.mem.map_percept(Square(0, 0), PerceptionVector())
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(1, 0), PerceptionVector())
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(1, 1), PerceptionVector(breeze=True))
+        self.mem.tomarDecision()
+
+        self.assertEqual(self.mem._unvisited_neighbor_count_cache[Square(1, 1)], 3)
+        self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
+        self.assertEqual(self.mem._pit_risk_contribution_cache[Square(1, 1)], 0.5)
+
+        self.mem = Agente(4, 4)
+        self.mem.map_percept(Square(0, 0), PerceptionVector())
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(1, 0), PerceptionVector())
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(1, 1), PerceptionVector(stench=True))
+        self.mem.tomarDecision()
+
+        self.assertEqual(self.mem._unvisited_neighbor_count_cache[Square(1, 1)], 3)
+        self.assertEqual(self.mem._wumpus_risk_contribution_cache[Square(1, 1)], 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()

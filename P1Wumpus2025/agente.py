@@ -41,6 +41,14 @@ class Square:
     def __str__(self):
         return f"({self.row}, {self.column})"
 
+    def __eq__(self, other: object) -> bool:
+        if isinstance(other, Square):
+            return (self.row, self.column) == (other.row, other.column)
+        if isinstance(other, tuple) and len(other) == 2:
+            r, c = other
+            return (self.row, self.column) == (r, c)
+        return NotImplemented
+
 
 @dataclass(frozen=True, slots=True)
 class PerceptionVector:
@@ -213,36 +221,44 @@ class Agente:
         neighbors AND the square's own unsafe neighbor count is set to 0.
 
         """
-        self.known_safe_squares_set.add(square)
+        if square not in self.known_safe_squares_set:
+            self.known_safe_squares_set.add(square)
 
-        self.potential_pits.pop(square, None)
-        self.potential_wumpus.pop(square, None)
+            self.potential_pits.pop(square, None)
+            self.potential_wumpus.pop(square, None)
 
-        # Update neighbor counts: each neighbor has one fewer unsafe neighbor
-        for neighbor in square.neighbors(self.n_rows, self.n_columns):
-            self._update_unsafe_neighbor_count(neighbor)
-            new_count = self.get_unsafe_neighbor_count(neighbor)
+            # Update neighbor counts: each neighbor has one fewer unsafe neighbor
+            for neighbor in square.neighbors(self.n_rows, self.n_columns):
+                self._update_unsafe_neighbor_count(neighbor)
+                new_count = self.get_unsafe_neighbor_count(neighbor)
 
-            if new_count == 1 and self.has_stench(neighbor):
-                # If a stench square has had its number of unsafe neighbors reduced to 1, then we know that neighbor to surely be the wumpus location.
-                for great_neighbor in neighbor.neighbors(self.n_rows, self.n_columns):
-                    if not self.is_safe(great_neighbor):
-                        self.confirm_wumpus(great_neighbor)
-                        break
+                if new_count == 1 and self.has_stench(neighbor):
+                    # If a stench square has had its number of unsafe neighbors reduced to 1, then we know that neighbor to surely be the wumpus location.
+                    for great_neighbor in neighbor.neighbors(
+                        self.n_rows, self.n_columns
+                    ):
+                        if not self.is_safe(great_neighbor):
+                            self.confirm_wumpus(great_neighbor)
+                            break
 
-            if new_count == 1 and self.has_breeze(neighbor):
-                # If a breeze square has had its number of unsafe neighbors reduced
-                # to 1, then we know that neighbor to surely be a pit.
-                for great_neighbor in neighbor.neighbors(self.n_rows, self.n_columns):
-                    if not self.is_safe(great_neighbor):
-                        self.confirm_pit(great_neighbor)
-                        break
+                if new_count == 1 and self.has_breeze(neighbor):
+                    # If a breeze square has had its number of unsafe neighbors reduced
+                    # to 1, then we know that neighbor to surely be a pit.
+                    for great_neighbor in neighbor.neighbors(
+                        self.n_rows, self.n_columns
+                    ):
+                        if not self.is_safe(great_neighbor):
+                            self.confirm_pit(great_neighbor)
+                            break
 
-            if neighbor in self._suspected_dangers_in_neighbors_count_cache:
-                new_count = max(
-                    0, self._suspected_dangers_in_neighbors_count_cache[neighbor] - 1
-                )
-                self._suspected_dangers_in_neighbors_count_cache[neighbor] = new_count
+                if neighbor in self._suspected_dangers_in_neighbors_count_cache:
+                    new_count = max(
+                        0,
+                        self._suspected_dangers_in_neighbors_count_cache[neighbor] - 1,
+                    )
+                    self._suspected_dangers_in_neighbors_count_cache[neighbor] = (
+                        new_count
+                    )
 
     def add_potential_pit(self, square: Square, source: Square) -> None:
         """
@@ -572,14 +588,14 @@ class Agente:
 
         return self._unvisited_neighbor_count_cache[s]
 
-    def _choose_shoot_target(self) -> Optional[Square]:
+    def _choose_shoot_target(self) -> Square:
         """
         To be invoked within `tomarDecision`.
         """
         if self.known_wumpus_location:
             return self.known_wumpus_location
 
-        if self.potential_wumpus:
+        else:
             return max(
                 self.potential_wumpus,
                 key=lambda x: (
@@ -587,7 +603,6 @@ class Agente:
                     self.get_unvisited_neighbor_count(x),
                 ),
             )
-        return None
 
     def _choose_move_target(
         self, safe_unvisited_squares: list[Square]
@@ -597,7 +612,10 @@ class Agente:
         """
 
         if safe_unvisited_squares:
-            return max(safe_unvisited_squares, key=self.get_unvisited_neighbor_count)
+            return max(
+                safe_unvisited_squares,
+                key=lambda x: self.get_unvisited_neighbor_count(x),
+            )
 
         return min(
             self._pit_total_risk_cache.keys() | self._wumpus_total_risk_cache.keys(),
@@ -646,16 +664,16 @@ class Agente:
 
         """
         current_square = self._cur_square
+        shoot_to_square = None
+        shoot_from_square = None
 
         if not self._moves_stack:
             safe_unvisited_squares = [
                 sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
             ]
 
-            shoot_to_square = self._choose_shoot_target()
-            go_to_square = None
-
-            if shoot_to_square:
+            if not safe_unvisited_squares and self.potential_wumpus:
+                shoot_to_square = self._choose_shoot_target()
                 shoot_from_square = next(
                     (
                         sq
@@ -664,8 +682,8 @@ class Agente:
                     ),
                     None,
                 )
-                if shoot_from_square:
-                    go_to_square = shoot_from_square
+                go_to_square = shoot_from_square
+
             else:
                 go_to_square = self._choose_move_target(safe_unvisited_squares)
 
