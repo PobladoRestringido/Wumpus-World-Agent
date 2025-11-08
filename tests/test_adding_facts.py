@@ -67,3 +67,23 @@ class TestAddingTestCase(unittest.TestCase):
         self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(2, 0)), 2)
         self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(1, 1)), 2)
         self.assertEqual(self.mem.get_unsafe_neighbor_count(Square(0, 1)), 1)
+
+    def test_safely_visiting_square_we_used_to_think_was_potential_pit_actually_makes_its_neighbors_have_risks(
+        self,
+    ):
+        self.mem.map_percept(Square(3, 2), PerceptionVector())
+        self.mem.tomarDecision()
+
+        self.mem.map_percept(Square(2, 2), PerceptionVector(breeze=True))
+        self.mem.tomarDecision()
+        self.mem.tomarDecision()
+
+        self.mem.map_percept(Square(3, 1), PerceptionVector())
+        self.mem.tomarDecision()
+
+        self.mem.map_percept(Square(2, 1), PerceptionVector(breeze=True))
+        self.assertEqual(self.mem.get_total_combined_risk(Square(2, 0)), 0.5)
+        self.assertTrue(self.mem.is_potential_pit(Square(2, 0)))
+
+        self.assertEqual(self.mem.get_total_combined_risk(Square(1, 1)), 0.5)
+        self.assertTrue(self.mem.is_potential_pit(Square(1, 1)))

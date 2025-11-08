@@ -6,7 +6,7 @@ Código del alumno
 
 import random
 from dataclasses import dataclass, astuple
-from typing import Optional
+from typing import Optional, Callable
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,9 +160,9 @@ class Agente:
                 self.add_potential_pit(square=neighbor, source=cur_square)
 
         if percept.stench:
+            self.get_wumpus_risk_contribution(source=cur_square)
             for neighbor in neighbors:
                 self.add_potential_wumpus(square=neighbor, source=cur_square)
-            self.get_wumpus_risk_contribution(source=cur_square)
 
     def __str__(self) -> str:
         """
@@ -410,7 +410,7 @@ class Agente:
             square,
             self._pit_total_risk_cache,
             self.potential_pits,
-            self._pit_risk_contribution_cache,
+            self.get_pit_risk_contribution,
         )
 
     def get_total_wumpus_risk(self, square: Square) -> float:
@@ -418,7 +418,7 @@ class Agente:
             square,
             self._wumpus_total_risk_cache,
             self.potential_wumpus,
-            self._wumpus_risk_contribution_cache,
+            self.get_wumpus_risk_contribution,
         )
 
     def get_total_combined_risk(self, square: Square) -> float:
@@ -486,7 +486,7 @@ class Agente:
         square: Square,
         total_risk_cache_generic: dict[Square, float],
         sources_map: dict[Square, set[Square]],
-        risk_contribution_map: dict[Square, float],
+        risk_contribution_method: Callable[[Square], float],
     ) -> float:
         """
         Retrieve total risk, computing if not cached.
@@ -494,7 +494,7 @@ class Agente:
 
         if square not in total_risk_cache_generic:
             sources = sources_map.get(square, set())
-            total_risk = sum(risk_contribution_map.get(s, 0) for s in sources)
+            total_risk = sum(risk_contribution_method(s) for s in sources)
             total_risk_cache_generic[square] = total_risk
 
         return total_risk_cache_generic[square]
