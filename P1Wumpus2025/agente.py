@@ -82,6 +82,7 @@ class Agente:
         self.n_rows = maxF
         self.n_columns = maxC
         self._cur_square = None
+        self._has_arrow = True
 
         self.visited_squares_set: set[Square] = set()
         self.known_safe_squares_set: set[Square] = set()
@@ -289,6 +290,8 @@ class Agente:
         if not self.known_wumpus_location and not self.is_safe(square):
             self.potential_wumpus.setdefault(square, set()).add(source)
 
+            self.get_total_wumpus_risk(square)
+
     def confirm_pit(self, square: Square) -> None:
         """
         Marks a square as a confirmed pit by adding it to the set.
@@ -360,6 +363,9 @@ class Agente:
         Returns whether we know a square to contain stench.
         """
         return s in self.percepts and self.percepts[s].stench
+
+    def get_total_dangers_in_neighbors_count(self, square: Square) -> int:
+        pass
 
     def get_unsafe_neighbor_count(self, square: Square) -> int:
         """
@@ -621,7 +627,7 @@ class Agente:
             self._pit_total_risk_cache.keys() | self._wumpus_total_risk_cache.keys(),
             key=lambda square: (
                 self.get_total_combined_risk(square),
-                -self._unvisited_neighbor_count_cache.get(square, 0),
+                -self.get_unvisited_neighbor_count(square),
                 -self._suspected_dangers_in_neighbors_count_cache.get(square, 0),
             ),
         )
@@ -672,7 +678,11 @@ class Agente:
                 sq for sq in self.known_safe_squares_set if not self.is_visited(sq)
             ]
 
-            if not safe_unvisited_squares and self.potential_wumpus:
+            if (
+                not safe_unvisited_squares
+                and (self.potential_wumpus or self.known_wumpus_location)
+                and self._has_arrow
+            ):
                 shoot_to_square = self._choose_shoot_target()
                 shoot_from_square = next(
                     (
@@ -700,8 +710,13 @@ class Agente:
                     self._moves_stack.append(("D", direction))
 
         next_square = self._moves_stack.pop(0)
-        accion = self._get_direction(current_square, Square(*next_square))
-        return (accion, accion if accion != "D" else "N")
+
+        if next_square[0] == "D":  # agent has decided to shoot
+            self._has_arrow = False
+            return next_square
+
+        direction = self._get_direction(current_square, Square(*next_square))
+        return (direction, "N")
 
     # El siguiente código lo tendréis que integrar en vuestra clase del agente. Notad que la función buscarBackTrackingRecursivo
     #  utiliza las propiedades de clase maxFilas y maxCols. Si en vuestro código las habéis llamado de otra manera, tendréis que modificar
