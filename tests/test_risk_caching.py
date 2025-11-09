@@ -115,6 +115,22 @@ class RiskCachingTestCase(unittest.TestCase):
         self.assertEqual(self.mem._unvisited_neighbor_count_cache[Square(1, 1)], 3)
         self.assertEqual(self.mem._wumpus_risk_contribution_cache[Square(1, 1)], 0.5)
 
+    def test_potential_pit_with_multiple_breeze_sources_has_combined_risk_factor(self):
+        self.mem.map_percept(Square(2, 2), PerceptionVector())
+        self.mem.map_percept(Square(1, 1), PerceptionVector(breeze=True))
+        self.mem.map_percept(Square(0, 2), PerceptionVector(breeze=True))
+
+        self.assertEqual(self.mem.get_total_combined_risk(Square(0, 1)), 1)
+
+    def test_potential_wumpus_with_multiple_breeze_sources_has_combined_risk_factor(
+        self,
+    ):
+        self.mem.map_percept(Square(2, 2), PerceptionVector())
+        self.mem.map_percept(Square(1, 1), PerceptionVector(stench=True))
+        self.mem.map_percept(Square(0, 2), PerceptionVector(stench=True))
+
+        self.assertEqual(self.mem.get_total_combined_risk(Square(0, 1)), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

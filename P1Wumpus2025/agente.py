@@ -316,18 +316,27 @@ class Agente:
         THEN it can't be marked as a potential pit.
         """
 
-        if not self.is_safe(square) and not square in self.potential_pits:
-            if (
-                square in self.potential_wumpus
-                and source not in self.potential_wumpus[square]
+        if not self.is_safe(square):
+            if square not in self.potential_pits:
+
+                if (
+                    square in self.potential_wumpus
+                    and source not in self.potential_wumpus[square]
+                ):
+                    self.mark_safe(square)
+
+                else:
+
+                    self.potential_pits.setdefault(square, set()).add(source)
+
+                    self.get_total_pit_risk(square)
+
+            elif (
+                square in self.potential_pits
+                and source not in self.potential_pits[square]
             ):
-                self.mark_safe(square)
-
-            else:
-
-                self.potential_pits.setdefault(square, set()).add(source)
-
-                self.get_total_pit_risk(square)
+                self.potential_pits[square].add(source)
+                self.update_pit_risk_contribution(source)
 
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
@@ -344,17 +353,25 @@ class Agente:
             and not self.is_safe(square)
             and not square == self._cannot_be_marked_wumpus
         ):
+            if square not in self.potential_wumpus:
 
-            if (
-                square in self.potential_pits
-                and source not in self.potential_pits[square]
+                if (
+                    square in self.potential_pits
+                    and source not in self.potential_pits[square]
+                ):
+                    self.mark_safe(square)
+
+                else:
+                    self.potential_wumpus.setdefault(square, set()).add(source)
+
+                    self.get_total_wumpus_risk(square)
+
+            elif (
+                square in self.potential_wumpus
+                and source not in self.potential_wumpus[square]
             ):
-                self.mark_safe(square)
-
-            else:
-                self.potential_wumpus.setdefault(square, set()).add(source)
-
-                self.get_total_wumpus_risk(square)
+                self.potential_wumpus[square].add(source)
+                self.update_wumpus_risk_contribution(source)
 
     def confirm_pit(self, square: Square) -> None:
         """
