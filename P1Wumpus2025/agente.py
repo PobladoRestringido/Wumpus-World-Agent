@@ -7,6 +7,7 @@ Código del alumno
 import random
 from dataclasses import dataclass, astuple
 from typing import Optional, Callable
+from copy import copy
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +86,7 @@ class Agente:
         self._has_arrow = True
         self._wumpus_dead = False
         self._square_was_just_shot: Optional[Square] = None
+        self._cannot_be_marked_wumpus: Optional[Square] = None
 
         self.visited_squares_set: set[Square] = set()
         self.known_safe_squares_set: set[Square] = set()
@@ -95,6 +97,9 @@ class Agente:
         self.percepts: dict[Square, PerceptionVector] = {}
 
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
+        self._wumpus_neighbor_count_cache: dict[Square, int] = {}
+        self._pit_neighbor_count_cache: dict[Square, int] = {}
+
         self._unvisited_neighbor_count_cache: dict[Square, int] = {}
         self._suspected_dangers_in_neighbors_count_cache: dict[Square, int] = {}
 
@@ -158,11 +163,27 @@ class Agente:
             self.known_safe_squares_set.union(self.potential_pits.keys())
 
         else:
-            if self._square_was_just_shot:
+            if self._square_was_just_shot is not None:
+
+                # Agent shot arrow and didn't kill wumpus.
                 self.potential_wumpus.pop(self._square_was_just_shot)
 
                 if not self.is_potential_pit(self._square_was_just_shot):
                     self.mark_safe(self._square_was_just_shot)
+
+                # Even if we can't mark square as completely safe, we still update
+                # wumpus risk contribution
+
+                else:
+                    for n in self._square_was_just_shot.neighbors(
+                        self.n_rows, self.n_columns
+                    ):
+                        if self.has_stench(n):
+                            self.update_wumpus_risk_contribution(n)
+
+                self._cannot_be_marked_wumpus = copy(self._square_was_just_shot)
+                self._wumpus_total_risk_cache[self._square_was_just_shot] = 0
+                self._square_was_just_shot = None
 
         if (not percept.breeze and not percept.stench) or (
             not percept.breeze and self._wumpus_dead
@@ -175,7 +196,7 @@ class Agente:
             for neighbor in neighbors:
                 self.add_potential_pit(square=neighbor, source=cur_square)
 
-        if percept.stench:
+        if percept.stench and not self._wumpus_dead:
             self.get_wumpus_risk_contribution(source=cur_square)
             for neighbor in neighbors:
                 self.add_potential_wumpus(square=neighbor, source=cur_square)
@@ -240,12 +261,16 @@ class Agente:
         if square not in self.known_safe_squares_set:
             self.known_safe_squares_set.add(square)
 
-            self.potential_pits.pop(square, None)
-            self.potential_wumpus.pop(square, None)
-
             # Update neighbor counts: each neighbor has one fewer unsafe neighbor
             for neighbor in square.neighbors(self.n_rows, self.n_columns):
                 self._update_unsafe_neighbor_count(neighbor)
+
+                if self.is_potential_pit(square):
+                    self._update_pit_neighbor_count(neighbor)
+
+                if self.is_potential_wumpus(square):
+                    self._update_wumpus_neighbor_count(neighbor)
+
                 new_count = self.get_unsafe_neighbor_count(neighbor)
 
                 if new_count == 1 and self.has_stench(neighbor):
@@ -276,6 +301,9 @@ class Agente:
                         new_count
                     )
 
+            self.potential_pits.pop(square, None)
+            self.potential_wumpus.pop(square, None)
+
     def add_potential_pit(self, square: Square, source: Square) -> None:
         """
         Marks a square as a potential pit and initializes its cached risk entry.
@@ -289,9 +317,17 @@ class Agente:
         """
 
         if not self.is_safe(square) and not square in self.potential_pits:
-            self.potential_pits.setdefault(square, set()).add(source)
+            if (
+                square in self.potential_wumpus
+                and source not in self.potential_wumpus[square]
+            ):
+                self.mark_safe(square)
 
-            self.get_total_pit_risk(square)
+            else:
+
+                self.potential_pits.setdefault(square, set()).add(source)
+
+                self.get_total_pit_risk(square)
 
     def add_potential_wumpus(self, square: Square, source: Square) -> None:
         """
@@ -302,10 +338,23 @@ class Agente:
         IF a square is known to be safe
         THEN it can't be marked as a potential wumpus.
         """
-        if not self.known_wumpus_location and not self.is_safe(square):
-            self.potential_wumpus.setdefault(square, set()).add(source)
 
-            self.get_total_wumpus_risk(square)
+        if (
+            not self.known_wumpus_location
+            and not self.is_safe(square)
+            and not square == self._cannot_be_marked_wumpus
+        ):
+
+            if (
+                square in self.potential_pits
+                and source not in self.potential_pits[square]
+            ):
+                self.mark_safe(square)
+
+            else:
+                self.potential_wumpus.setdefault(square, set()).add(source)
+
+                self.get_total_wumpus_risk(square)
 
     def confirm_pit(self, square: Square) -> None:
         """
@@ -362,6 +411,9 @@ class Agente:
         """
         return square in self.potential_wumpus
 
+    def is_confirmed_pit(self, square: Square) -> bool:
+        return square in self.confirmed_pits
+
     """
     CACHED RISK GETTERS
     -------------------
@@ -416,6 +468,24 @@ class Agente:
 
         return self._unsafe_neighbor_count_cache[square]
 
+    def get_wumpus_neighbor_count(self, square: Square) -> int:
+        if square not in self._wumpus_neighbor_count_cache:
+            neighbors = square.neighbors(self.n_rows, self.n_columns)
+
+            count = sum(1 for n in neighbors if n in self.potential_wumpus)
+            self._wumpus_neighbor_count_cache[square] = count
+
+        return self._wumpus_neighbor_count_cache[square]
+
+    def get_pit_neighbor_count(self, square: Square) -> int:
+        if square not in self._pit_neighbor_count_cache:
+            neighbors = square.neighbors(self.n_rows, self.n_columns)
+
+            count = sum(1 for n in neighbors if n in self.potential_pits)
+            self._pit_neighbor_count_cache[square] = count
+
+        return self._pit_neighbor_count_cache[square]
+
     def get_pit_risk_contribution(self, source: Square) -> float:
         return self._get_risk_contribution_generic_threat_type(
             source, self._pit_risk_contribution_cache, condition=self.has_breeze(source)
@@ -452,12 +522,18 @@ class Agente:
 
     def update_pit_risk_contribution(self, source: Square):
         self._update_risk_contribution_generic_threat_type(
-            source, self._pit_risk_contribution_cache, self._pit_total_risk_cache
+            source,
+            self._pit_risk_contribution_cache,
+            self._pit_total_risk_cache,
+            self.get_pit_neighbor_count,
         )
 
     def update_wumpus_risk_contribution(self, source: Square):
         self._update_risk_contribution_generic_threat_type(
-            source, self._wumpus_risk_contribution_cache, self._wumpus_total_risk_cache
+            source,
+            self._wumpus_risk_contribution_cache,
+            self._wumpus_total_risk_cache,
+            self.get_wumpus_neighbor_count,
         )
 
     """
@@ -540,11 +616,28 @@ class Agente:
         self.update_pit_risk_contribution(square)
         self.update_wumpus_risk_contribution(square)
 
+    def _update_wumpus_neighbor_count(self, square: Square) -> None:
+        if square in self._wumpus_neighbor_count_cache:
+            self._wumpus_neighbor_count_cache[square] = max(
+                0, self._wumpus_neighbor_count_cache[square] - 1
+            )
+
+        self.update_wumpus_risk_contribution(square)
+
+    def _update_pit_neighbor_count(self, square: Square) -> None:
+        if square in self._pit_neighbor_count_cache:
+            self._pit_neighbor_count_cache[square] = max(
+                0, self._pit_neighbor_count_cache[square] - 1
+            )
+
+        self.update_pit_risk_contribution(square)
+
     def _update_risk_contribution_generic_threat_type(
         self,
         source: Square,
         risk_contribution_cache_generic: dict[Square, float],
         total_risk_cache_generic: dict[Square, float],
+        custom_unsafe_neighbor_getter: Callable[[Square], int],
     ) -> None:
         """
         Updates the risk contribution of a square.
@@ -560,7 +653,7 @@ class Agente:
         if source in risk_contribution_cache_generic:
             old_contribution = risk_contribution_cache_generic[source]
 
-            unsafe_count = self.get_unsafe_neighbor_count(source)
+            unsafe_count = custom_unsafe_neighbor_getter(source)
             new_contribution = 1 / unsafe_count if unsafe_count != 0 else 0
             # update cached risk contribution
             risk_contribution_cache_generic[source] = new_contribution

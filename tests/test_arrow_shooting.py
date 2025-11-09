@@ -39,3 +39,28 @@ class ArrowShootingTestCase(unittest.TestCase):
         action = self.mem.tomarDecision()
 
         self.assertEqual(action, ("N", "N"))
+
+    def test_shooting_arrow_and_not_killing_wumpus_updates_risk_contributions_and_total_risks_properly(
+        self,
+    ):
+        """
+        Based off a test run I did.
+        """
+
+        self.mem.map_percept(Square(1, 2), PerceptionVector(breeze=True))
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(1, 1), PerceptionVector(breeze=True, stench=True))
+        self.mem.tomarDecision()  # agent chooses to shoot north
+        self.mem.map_percept(
+            Square(1, 1), PerceptionVector(breeze=True, stench=True)
+        )  # wumpus remains alive
+
+        self.assertEqual(self.mem.get_wumpus_risk_contribution(Square(1, 1)), 0.5)
+        self.assertFalse(self.mem.is_potential_wumpus(Square(2, 1)))
+        self.assertAlmostEqual(self.mem.get_total_combined_risk(Square(2, 1)), 1 / 3)
+        self.assertAlmostEqual(
+            self.mem.get_total_combined_risk(Square(1, 0)), 1 / 3 + 0.5
+        )
+        self.assertAlmostEqual(
+            self.mem.get_total_combined_risk(Square(0, 1)), 1 / 3 + 0.5
+        )

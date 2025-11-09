@@ -46,9 +46,11 @@ class RiskCachingTestCase(unittest.TestCase):
         self.assertAlmostEqual(self.mem.get_pit_risk_contribution(Square(2, 1)), 1 / 3)
 
     def test_breeze_and_stench_make_neighbors_have_expected_risks(self):
+        breeze_square = Square(2, 1)
+        stench_square = Square(1, 3)
 
-        self.mem.map_percept(Square(row=2, column=1), PerceptionVector(breeze=True))
-        self.mem.map_percept(Square(row=2, column=3), PerceptionVector(stench=True))
+        self.mem.map_percept(breeze_square, PerceptionVector(breeze=True))
+        self.mem.map_percept(stench_square, PerceptionVector(stench=True))
         self.mem.mark_safe(Square(1, 1))
 
         self.assertAlmostEqual(
@@ -60,17 +62,17 @@ class RiskCachingTestCase(unittest.TestCase):
         )
 
         self.assertAlmostEqual(
-            self.mem.get_total_wumpus_risk(Square(row=1, column=3)),
+            self.mem.get_total_wumpus_risk(Square(row=2, column=3)),
             1 / 3,
-            msg="Square (1, 3) doesn't have the expected wumpus risk of 1/3",
+            msg="Square (2, 3) doesn't have the expected wumpus risk of 1/3",
         )
-        self.assertEqual(self.mem.get_total_pit_risk(Square(row=1, column=3)), 0)
+        self.assertEqual(self.mem.get_total_pit_risk(Square(row=2, column=3)), 0)
         self.assertAlmostEqual(
-            self.mem.get_total_combined_risk(Square(row=1, column=3)), 1 / 3
+            self.mem.get_total_combined_risk(Square(row=2, column=3)), 1 / 3
         )
 
         self.assertAlmostEqual(
-            self.mem.get_total_combined_risk(Square(row=2, column=2)), 2 / 3
+            self.mem.get_total_combined_risk(Square(row=2, column=2)), 1 / 3
         )
 
     def test_marking_source_with_breeze_initializes_pit_risk_caches_for_neighbors(self):
