@@ -23,3 +23,19 @@ class ArrowShootingTestCase(unittest.TestCase):
         decision = self.mem.tomarDecision()
 
         self.assertNotEqual(("D", "O"), decision)
+
+    def test_shooting_arrow_and_not_killing_wumpus_makes_us_consider_that_square_safe_if_we_didnt_also_suspect_it_to_be_a_pit(
+        self,
+    ):
+        self.mem.map_percept(Square(1, 2), PerceptionVector(breeze=True))
+        self.mem.map_percept(Square(1, 1), PerceptionVector(stench=True))
+
+        self.mem.tomarDecision()  # agent shoots to square (2, 1)
+        self.mem.map_percept(
+            Square(1, 1), PerceptionVector(stench=True)
+        )  # agent hears no scream
+
+        self.assertTrue(self.mem.is_safe(Square(2, 1)))
+        action = self.mem.tomarDecision()
+
+        self.assertEqual(action, ("N", "N"))

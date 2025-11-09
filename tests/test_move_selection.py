@@ -33,3 +33,21 @@ class MoveSelectionTestCase(unittest.TestCase):
             self.agent.tomarDecision()
         except Exception as e:
             self.fail(f"Exception raised: {e}")
+
+    def test_agent_doesnt_stay_stationary_when_current_square_has_leftover_cached_risk_that_is_lower(
+        self,
+    ):
+        """
+        Based on test run I did.
+        """
+
+        self.agent.map_percept(Square(1, 2), PerceptionVector(breeze=True))
+        self.agent.tomarDecision()
+        self.agent.map_percept(Square(1, 1), PerceptionVector(stench=True))
+        self.agent.tomarDecision()  # agent shoots arrow
+
+        # if agent chooses to stay stationary, popping from empty list error will occur.
+        try:
+            self.agent.tomarDecision()
+        except Exception as e:
+            self.fail(f"Exception raised: {e}")

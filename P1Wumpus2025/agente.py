@@ -83,6 +83,8 @@ class Agente:
         self.n_columns = maxC
         self._cur_square = None
         self._has_arrow = True
+        self._wumpus_dead = False
+        self._square_was_just_shot: Optional[Square] = None
 
         self.visited_squares_set: set[Square] = set()
         self.known_safe_squares_set: set[Square] = set()
@@ -151,7 +153,20 @@ class Agente:
             n_rows=self.n_rows, n_cols=self.n_columns
         )
 
-        if not percept.breeze and not percept.stench:
+        if percept.scream:
+            self._wumpus_dead = True
+            self.known_safe_squares_set.union(self.potential_pits.keys())
+
+        else:
+            if self._square_was_just_shot:
+                self.potential_wumpus.pop(self._square_was_just_shot)
+
+                if not self.is_potential_pit(self._square_was_just_shot):
+                    self.mark_safe(self._square_was_just_shot)
+
+        if (not percept.breeze and not percept.stench) or (
+            not percept.breeze and self._wumpus_dead
+        ):
             for neighbor in neighbors:
                 self.mark_safe(neighbor)
 
@@ -624,7 +639,7 @@ class Agente:
             )
 
         return min(
-            self._pit_total_risk_cache.keys() | self._wumpus_total_risk_cache.keys(),
+            self.potential_pits.keys() | self.potential_wumpus.keys(),
             key=lambda square: (
                 self.get_total_combined_risk(square),
                 -self.get_unvisited_neighbor_count(square),
@@ -713,6 +728,7 @@ class Agente:
 
         if next_square[0] == "D":  # agent has decided to shoot
             self._has_arrow = False
+            self._square_was_just_shot = self._choose_shoot_target()
             return next_square
 
         direction = self._get_direction(current_square, Square(*next_square))
