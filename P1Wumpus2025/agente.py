@@ -80,9 +80,9 @@ class Agente:
         random.seed()
 
         # Base de hechos. Declaración de los datos que el agente necesite mantener para hacer su trabajo
-        self.n_rows = maxF
-        self.n_columns = maxC
-        self._cur_square = None
+        self.n_rows: int = maxF
+        self.n_columns: int = maxC
+        self._cur_square: Optional[Square] = None
         self._has_arrow = True
         self._wumpus_dead = False
         self._square_was_just_shot: Optional[Square] = None
@@ -93,7 +93,7 @@ class Agente:
         self.potential_pits: dict[Square, set[Square]] = {}
         self.potential_wumpus: dict[Square, set[Square]] = {}
         self.confirmed_pits: set[Square] = set()
-        self.known_wumpus_location: Square | None = None
+        self.known_wumpus_location: Optional[Square] = None
         self.percepts: dict[Square, PerceptionVector] = {}
 
         self._unsafe_neighbor_count_cache: dict[Square, int] = {}
@@ -160,10 +160,16 @@ class Agente:
 
         if percept.scream:
             self._wumpus_dead = True
-            self.known_safe_squares_set.union(self.potential_pits.keys())
+            self.known_safe_squares_set.union(
+                pot_wump
+                for pot_wump in self.potential_wumpus.keys()
+                if not self.is_potential_pit(pot_wump)
+                and not self.is_confirmed_pit(pot_wump)
+            )
+            self._square_was_just_shot = None
 
         else:
-            if self._square_was_just_shot is not None:
+            if self._square_was_just_shot:
 
                 # Agent shot arrow and didn't kill wumpus.
                 self.potential_wumpus.pop(self._square_was_just_shot)
@@ -181,8 +187,9 @@ class Agente:
                         if self.has_stench(n):
                             self.update_wumpus_risk_contribution(n)
 
-                self._cannot_be_marked_wumpus = copy(self._square_was_just_shot)
-                self._wumpus_total_risk_cache[self._square_was_just_shot] = 0
+                    self._wumpus_total_risk_cache[self._square_was_just_shot] = 0
+                    self._cannot_be_marked_wumpus = copy(self._square_was_just_shot)
+
                 self._square_was_just_shot = None
 
         if (not percept.breeze and not percept.stench) or (
@@ -266,9 +273,11 @@ class Agente:
                 self._update_unsafe_neighbor_count(neighbor)
 
                 if self.is_potential_pit(square):
+                    self.potential_pits.pop(square, None)
                     self._update_pit_neighbor_count(neighbor)
 
                 if self.is_potential_wumpus(square):
+                    self.potential_wumpus.pop(square, None)
                     self._update_wumpus_neighbor_count(neighbor)
 
                 new_count = self.get_unsafe_neighbor_count(neighbor)
@@ -320,7 +329,7 @@ class Agente:
             if square not in self.potential_pits:
 
                 if (
-                    square in self.potential_wumpus
+                    self.is_potential_wumpus(square)
                     and source not in self.potential_wumpus[square]
                 ):
                     self.mark_safe(square)
@@ -349,8 +358,8 @@ class Agente:
         """
 
         if (
-            not self.known_wumpus_location
-            and not self.is_safe(square)
+            not self.is_safe(square)
+            and not self.known_wumpus_location
             and not square == self._cannot_be_marked_wumpus
         ):
             if square not in self.potential_wumpus:
@@ -366,10 +375,7 @@ class Agente:
 
                     self.get_total_wumpus_risk(square)
 
-            elif (
-                square in self.potential_wumpus
-                and source not in self.potential_wumpus[square]
-            ):
+            elif source not in self.potential_wumpus[square]:
                 self.potential_wumpus[square].add(source)
                 self.update_wumpus_risk_contribution(source)
 
@@ -530,7 +536,9 @@ class Agente:
         )
 
     def get_total_combined_risk(self, square: Square) -> float:
-        return self.get_total_pit_risk(square) + self.get_total_wumpus_risk(square)
+        return self.get_total_pit_risk(square) + (
+            self.get_total_wumpus_risk(square) if not self._wumpus_dead else 0
+        )
 
     """
     CACHED RISK UPDATERS
@@ -635,17 +643,30 @@ class Agente:
 
     def _update_wumpus_neighbor_count(self, square: Square) -> None:
         if square in self._wumpus_neighbor_count_cache:
-            self._wumpus_neighbor_count_cache[square] = max(
-                0, self._wumpus_neighbor_count_cache[square] - 1
-            )
+            new_count = max(0, self._wumpus_neighbor_count_cache[square] - 1)
+            self._wumpus_neighbor_count_cache[square] = new_count
+
+            """
+            if new_count == 1 and self.has_stench(square):
+                # find last potential wumpus in neighborhood
+                for pot_wump, sources in self.potential_wumpus.items():
+                    if square in sources:
+                        self.confirm_wumpus(pot_wump)
+                        break"""
 
         self.update_wumpus_risk_contribution(square)
 
     def _update_pit_neighbor_count(self, square: Square) -> None:
         if square in self._pit_neighbor_count_cache:
-            self._pit_neighbor_count_cache[square] = max(
-                0, self._pit_neighbor_count_cache[square] - 1
-            )
+            new_count = max(0, self._pit_neighbor_count_cache[square] - 1)
+            self._pit_neighbor_count_cache[square] = new_count
+
+            """if new_count == 1 and self.has_breeze(square):
+                # find last potential pit in neighborhood
+                for pot_pit, sources in self.potential_pits.items():
+                    if square in sources:
+                        self.confirm_pit(pot_pit)
+                        break"""
 
         self.update_pit_risk_contribution(square)
 
@@ -698,9 +719,8 @@ class Agente:
 
         """
 
-        delta = updated_source_contribution - old_source_contribution
-
         if square in total_risk_cache_generic:
+            delta = updated_source_contribution - old_source_contribution
             total_risk_cache_generic[square] = total_risk_cache_generic[square] + delta
 
     """

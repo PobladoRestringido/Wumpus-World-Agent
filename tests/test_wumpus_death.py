@@ -24,3 +24,17 @@ class WumpusDeathTestCase(unittest.TestCase):
                 for n in stench_square.neighbors(self.mem.n_rows, self.mem.n_columns)
             )
         )
+
+    def test_successfully_killing_wumpus_sets_square_was_just_shot_to_none(self):
+        """
+        Based on test run I did.
+        """
+
+        self.mem.map_percept((Square(3, 3)), PerceptionVector(stench=True))
+        self.mem.tomarDecision()
+        self.assertEqual(self.mem._square_was_just_shot, Square(2, 3))
+        self.assertFalse(self.mem._has_arrow)
+
+        self.mem.map_percept(Square(3, 3), PerceptionVector(stench=True, scream=True))
+        self.assertTrue(self.mem._wumpus_dead)
+        self.assertIsNone(self.mem._square_was_just_shot)

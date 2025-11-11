@@ -131,6 +131,40 @@ class RiskCachingTestCase(unittest.TestCase):
 
         self.assertEqual(self.mem.get_total_combined_risk(Square(0, 1)), 1)
 
+    def test_pit_risk_contribution_for_overlapping_case_properly_calculated(self):
+        """
+        Based on test run.
+        """
+
+        self.mem.map_percept(Square(0, 2), PerceptionVector(stench=True))
+        self.mem.tomarDecision()
+        self.mem.map_percept(Square(0, 2), PerceptionVector(stench=True, scream=True))
+        self.mem.tomarDecision()
+
+        self.mem.map_percept(Square(1, 2), PerceptionVector(breeze=True))
+        self.mem.tomarDecision()
+        self.mem.tomarDecision()
+
+        self.mem.map_percept(Square(0, 1), PerceptionVector(breeze=True))
+
+        self.assertEqual(self.mem.get_pit_risk_contribution(Square(0, 1)), 0.5)
+        self.assertEqual(self.mem.get_total_combined_risk(Square(0, 0)), 0.5)
+        self.assertAlmostEqual(
+            self.mem.get_total_combined_risk(Square(1, 1)), 1 / 3 + 0.5
+        )
+        self.assertAlmostEqual(self.mem.get_total_pit_risk(Square(1, 1)), 1 / 3 + 0.5)
+
+        self.assertAlmostEqual(self.mem.get_pit_risk_contribution(Square(1, 2)), 1 / 3)
+
+        # the test run continued
+        self.mem.map_percept(Square(0, 3), PerceptionVector())
+        self.mem.map_percept(Square(1, 3), PerceptionVector())
+        self.mem.map_percept(Square(2, 3), PerceptionVector(breeze=True))
+
+        self.assertEqual(self.mem.get_pit_risk_contribution(Square(2, 3)), 0.5)
+        self.assertEqual(self.mem.get_total_pit_risk(Square(2, 2)), 1)
+        self.assertEqual(self.mem.get_total_pit_risk(Square(3, 3)), 0.5)
+
 
 if __name__ == "__main__":
     unittest.main()
